@@ -1,0 +1,724 @@
+// Search: exact, prefix and typo-tolerant word lookup, scoring, reverse.
+type Index struct { places int  pidx int  houses int  strings int  sidx int  words int  widx int  wmask int  wlen int  postings int  poff int  grid int  gdir int  trans int  tidx int  nwords int  ncells int  ntrans int  name string  scale int  count int }
+type Hit struct { area string  name string  housenumber string  street string  postcode string  city string  county string  state string  countrycode string  osm string  osm_type string  osm_id int  atype string  lat float  lon float  extent []float }
+type Rec struct { name int  ctx int  cls int  lat int  lon int  houses int  osm int  atype int  street int  hn int  box []int }
+type Opts struct { limit int  lang string  bias bool  lat float  lon float  box []float  tags []string  layers []string  radius float  countries []string }
+
+func defaults() (o) { o = Opts{limit: 5, lang: "", bias: false, lat: 0.0, lon: 0.0, box: []float{}, tags: []string{}, layers: []string{}, radius: 1.0, countries: []string{}} }
+type House struct { num int  lat int  lon int  osm int }
+type Scored struct { id int  score float  ix int }
+
+func section(dir, name) (p, n) {
+    p, n = mmap_file(dir + "/" + name)
+    if p == 0 { fail(92, "index_unreadable", "cannot map " + dir + "/" + name) }
+}
+
+func open_index(dir) (x) {
+    places, n1 := section(dir, "places")
+    pidx, n2 := section(dir, "places.idx")
+    houses, n3 := section(dir, "houses")
+    strings, n4 := section(dir, "strings")
+    sidx, n5 := section(dir, "strings.idx")
+    words, n6 := section(dir, "words")
+    widx, wn := section(dir, "words.idx")
+    wmask, n7 := section(dir, "words.mask")
+    wlen, n8 := section(dir, "words.len")
+    postings, n9 := section(dir, "postings")
+    poff, n10 := section(dir, "postings.idx")
+    grid, n11 := section(dir, "grid")
+    gdir, gn := section(dir, "grid.idx")
+    trans, n12 := section(dir, "trans")
+    tidx, tn := section(dir, "trans.idx")
+    x = Index{places: places, pidx: pidx, houses: houses, strings: strings, sidx: sidx, words: words, widx: widx, wmask: wmask, wlen: wlen, postings: postings, poff: poff, grid: grid, gdir: gdir, trans: trans, tidx: tidx, nwords: wn / 4, ncells: gn / 8, ntrans: tn / 4, name: "", scale: 1, count: file_size(dir + "/places.idx") * 4}
+}
+
+func text(x, id) (s) {
+    off := peek_u32(x.sidx, (id / 16) * 4)
+    k := 0
+    for k < id % 16 {
+        for peek_u8(x.strings, off) != 0 { off = off + 1 }
+        off = off + 1
+        k = k + 1
+    }
+    s = ptr_str(x.strings + off)
+}
+
+func word(x, i) (s) { s = ptr_str(x.words + peek_u32(x.widx, i * 4)) }
+
+func var_at(p, off) (v, next) { v, next = get_var(p, off) }
+
+func record(x, id) (r) {
+    off := peek_u32(x.pidx, (id / 16) * 4)
+    v := make([]int, 11)
+    box := []int{}
+    k := 0
+    for k <= id % 16 {
+        f := 0
+        for f < 11 {
+            n, next := var_at(x.places, off)
+            v[f] = n
+            off = next
+            f = f + 1
+        }
+        box = []int{}
+        if v[10] == 1 {
+            f = 0
+            for f < 4 {
+                d, after := var_at(x.places, off)
+                box = append(box, unzig(d))
+                off = after
+                f = f + 1
+            }
+        }
+        k = k + 1
+    }
+    lat := unzig(v[3])
+    lon := unzig(v[4])
+    if len(box) == 4 { box = []int{box[0] + lon, box[1] + lat, box[2] + lon, box[3] + lat} }
+    r = Rec{name: v[0], ctx: v[1], cls: v[2], lat: lat, lon: lon, houses: v[5], osm: v[6], atype: v[7], street: v[8], hn: v[9], box: box}
+}
+
+// The variant of a default text: slot 0 en, 1 de, 2 fr, 3 it, 4 alt name. "" if none.
+func variants_of(x, key) (v) {
+    v = ""
+    lo := 0
+    hi := x.ntrans
+    for lo < hi {
+        mid := (lo + hi) / 2
+        if ptr_str(x.trans + peek_u32(x.tidx, mid * 4)) < key { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < x.ntrans {
+        at := x.trans + peek_u32(x.tidx, lo * 4)
+        if ptr_str(at) == key { v = ptr_str(at + len(key) + 1) }
+    }
+}
+
+func localized(x, s, lang) (out) {
+    out = s
+    slot := 0 - 1
+    if lang == "en" { slot = 0 }
+    if lang == "de" { slot = 1 }
+    if lang == "fr" { slot = 2 }
+    if lang == "it" { slot = 3 }
+    if slot >= 0 && s != "" {
+        v := split(variants_of(x, s), "|")
+        if len(v) > slot && v[slot] != "" { out = v[slot] }
+    }
+}
+
+func country_name(x, cc, lang) (out) {
+    v := split(variants_of(x, "cc:" + cc), "|")
+    out = ""
+    if len(v) >= 5 {
+        out = v[0]
+        slot := 0
+        if lang == "en" { slot = 1 }
+        if lang == "de" { slot = 2 }
+        if lang == "fr" { slot = 3 }
+        if lang == "it" { slot = 4 }
+        if v[slot] != "" { out = v[slot] }
+    }
+}
+
+func houses_of(x, r) (out) {
+    out = []House{}
+    if r.houses > 0 {
+        n, at := get_var(x.houses, r.houses - 1)
+        la := 0
+        lo := 0
+        po := 0
+        k := 0
+        for k < n {
+            num, a1 := get_var(x.houses, at)
+            a, a2 := get_var(x.houses, a1)
+            b, a3 := get_var(x.houses, a2)
+            o, a4 := get_var(x.houses, a3)
+            at = a4
+            po = po + unzig(o)
+            la = la + unzig(a)
+            lo = lo + unzig(b)
+            out = append(out, House{num: num, lat: la, lon: lo, osm: po})
+            k = k + 1
+        }
+    }
+}
+
+// ---- typos ----
+
+func letters(s) (m) {
+    m = 0
+    b := bytes(s)
+    i := 0
+    for i < len(b) {
+        m = m | (1 << (byte_at(b, i) % 64))
+        i = i + 1
+    }
+}
+
+// True when more than max bits are set.
+func over(v, max) (yes) {
+    n := 0
+    for v != 0 && n <= max {
+        v = v & (v - 1)
+        n = n + 1
+    }
+    yes = n > max
+}
+
+// Edit distance with adjacent swaps, between q and the NUL-terminated word at p.
+// Returns max+1 as soon as it cannot be within max.
+func distance(q, p, n, max) (d) {
+    m := len(q)
+    two := make([]int, n + 1)
+    one := make([]int, n + 1)
+    cur := make([]int, n + 1)
+    j := 0
+    for j <= n {
+        one[j] = j
+        j = j + 1
+    }
+    i := 1
+    for i <= m {
+        cur[0] = i
+        best := i
+        j = 1
+        for j <= n {
+            c := peek_u8(p, j - 1)
+            cost := 1
+            if q[i - 1] == c { cost = 0 }
+            v := one[j - 1] + cost
+            if one[j] + 1 < v { v = one[j] + 1 }
+            if cur[j - 1] + 1 < v { v = cur[j - 1] + 1 }
+            if i > 1 && j > 1 && q[i - 1] == peek_u8(p, j - 2) && q[i - 2] == c && two[j - 2] + 1 < v { v = two[j - 2] + 1 }
+            cur[j] = v
+            if v < best { best = v }
+            j = j + 1
+        }
+        if best > max { return max + 1 }
+        t := two
+        two = one
+        one = cur
+        cur = t
+        i = i + 1
+    }
+    d = one[n]
+}
+
+func lower_bound(x, w) (lo) {
+    lo = 0
+    hi := x.nwords
+    for lo < hi {
+        mid := (lo + hi) / 2
+        if word(x, mid) < w { lo = mid + 1 } else { hi = mid }
+    }
+}
+
+// Word ids that stand for w: exact (or every prefix match), else near spellings.
+func expand(x, w, prefix) (out) {
+    out = []int{}
+    i := lower_bound(x, w)
+    for i < x.nwords && len(out) < 2000 {
+        c := word(x, i)
+        if prefix {
+            if !has_prefix(c, w) { break }
+        } else {
+            if c != w { break }
+        }
+        out = append(out, i)
+        i = i + 1
+    }
+    if len(out) == 0 && len(w) >= 4 && !is_number(w) {
+        out = fuzzy(x, w, 1)
+        if len(out) == 0 && len(w) >= 7 { out = fuzzy(x, w, 2) }
+    }
+}
+
+func fuzzy(x, w, max) (out) {
+    out = []int{}
+    b := bytes(w)
+    q := make([]int, len(b))
+    i := 0
+    for i < len(b) {
+        q[i] = byte_at(b, i)
+        i = i + 1
+    }
+    m := letters(w)
+    i = 0
+    for i < x.nwords {
+        n := peek_u8(x.wlen, i)
+        if n >= len(q) - max && n <= len(q) + max {
+            wm := peek_i64(x.wmask, i * 8)
+            if !over(m & (m ^ wm), max) && !over(wm & (m ^ wm), max) {
+                if distance(q, x.words + peek_u32(x.widx, i * 4), n, max) <= max { out = append(out, i) }
+            }
+        }
+        i = i + 1
+    }
+}
+
+// Sorted place ids (rank order) holding any of these words.
+func union(x, wids) (out) {
+    out = []int{}
+    for _, i := range wids {
+        n, off := get_var(x.postings, peek_u32(x.poff, i * 4))
+        id := 0
+        k := 0
+        for k < n {
+            d, next := get_var(x.postings, off)
+            off = next
+            id = id + d
+            out = append(out, id)
+            k = k + 1
+        }
+    }
+    if len(wids) > 1 { out = sort(out) }
+}
+
+func intersect(a, b) (out) {
+    out = []int{}
+    j := 0
+    for _, v := range a {
+        for j < len(b) && b[j] < v { j = j + 1 }
+        if j < len(b) && b[j] == v && (len(out) == 0 || out[len(out) - 1] != v) { out = append(out, v) }
+    }
+}
+
+// "7", "107b" are house numbers; four or more plain digits are a postcode.
+func is_house(w) (yes) {
+    yes = is_number(w) && len(w) <= 5
+    if yes && len(w) >= 4 {
+        last := byte_at(bytes(w), len(w) - 1)
+        yes = last < 48 || last > 57
+    }
+}
+
+func is_number(w) (yes) {
+    yes = false
+    if len(w) > 0 {
+        c := byte_at(bytes(w), 0)
+        yes = c >= 48 && c <= 57
+    }
+}
+
+func tokens(s) (out) {
+    out = []string{}
+    // "Bahnhofstr." and "Bahnhofstraße" are the same word, in the index and in a query.
+    for _, t := range split(fold(s), " ") {
+        if has_suffix(t, "str") {
+            out = append(out, t + "asse")
+        } else if t != "" {
+            out = append(out, t)
+        }
+    }
+}
+
+// Join or split words the index does not know: "mariahilfer strasse" <-> "mariahilferstrasse".
+func respell(x, words) (out) {
+    out = []string{}
+    i := 0
+    for i < len(words) {
+        w := words[i]
+        if i + 1 < len(words) && !known(x, w + " ") && known(x, w + words[i + 1]) && (!known(x, w) || !known(x, words[i + 1])) {
+            out = append(out, w + words[i + 1])
+            i = i + 2
+        } else {
+            done := false
+            // Split off a street suffix only when no spelling of the whole word exists.
+            if !known(x, w) && len(expand(x, w, false)) == 0 {
+                for _, tail := range []string{"strasse", "gasse", "weg", "platz"} {
+                    if !done && has_suffix(w, tail) && len(w) > len(tail) + 2 && known(x, substr(w, 0, len(w) - len(tail))) {
+                        out = append(out, substr(w, 0, len(w) - len(tail)))
+                        out = append(out, tail)
+                        done = true
+                    }
+                }
+            }
+            if !done { out = append(out, w) }
+            i = i + 1
+        }
+    }
+}
+
+func known(x, w) (yes) {
+    i := lower_bound(x, w)
+    yes = i < x.nwords && word(x, i) == w
+}
+
+// How well query word w matches one of the words in have: 1 exact, 0.8 prefix, 0.6 typo.
+func match_word(w, have, last) (best, at) {
+    best = 0.0
+    at = 0 - 1
+    for i, h := range have {
+        s := 0.0
+        if h == w {
+            s = 1.0
+        } else if last && has_prefix(h, w) {
+            s = 0.8
+        } else if len(w) >= 4 && len(h) >= len(w) - 2 && len(h) <= len(w) + 2 {
+            b := bytes(w)
+            q := make([]int, len(b))
+            k := 0
+            for k < len(b) {
+                q[k] = byte_at(b, k)
+                k = k + 1
+            }
+            max := 1
+            if len(w) >= 7 { max = 2 }
+            hb := bytes(h + "\n")
+            p := alloc(len(hb))
+            k = 0
+            for k < len(hb) {
+                poke_u8(p, k, byte_at(hb, k))
+                k = k + 1
+            }
+            if distance(q, p, len(hb) - 1, max) <= max { s = 0.6 }
+            free(p)
+        }
+        if s > best {
+            best = s
+            at = i
+        }
+    }
+}
+
+// How well the words fit one spelling of a place's name, with its context.
+func fit(words, name, ctx) (s) {
+    s = 0.0
+    used := make([]int, len(name))
+    for i, w := range words {
+        n, at := match_word(w, name, i == len(words) - 1)
+        m, _ := match_word(w, ctx, i == len(words) - 1)
+        if n > 0.0 && n >= m {
+            s = s + n * 10.0
+            used[at] = 1
+        } else {
+            s = s + m * 8.0
+        }
+    }
+    if len(name) > 0 {
+        covered := 0
+        for _, u := range used { covered = covered + u }
+        s = s + 6.0 * float(covered) / float(len(name))
+        // the whole name typed in order
+        if index(" " + join(words, " ") + " ", " " + join(name, " ") + " ") >= 0 { s = s + 5.0 }
+    }
+}
+
+// Rank depth is scaled up in small areas so that countries compare.
+func penalty(id, scale) (p) {
+    p = 0.0
+    depth := id * scale + 2
+    for depth > 1 {
+        depth = depth / 2
+        p = p + 0.3
+    }
+}
+
+func score(x, id, r, words, number) (s) {
+    label := text(x, r.name)
+    c := split(text(x, r.ctx), "|")
+    ctx := tokens(c[0] + " " + c[1])
+    for _, v := range split(variants_of(x, c[1]), "|") {
+        for _, t := range tokens(v) { ctx = append(ctx, t) }
+    }
+    s = fit(words, tokens(label), ctx)
+    for _, other := range split(variants_of(x, label), "|") {
+        if other == "" { continue }
+        alt := fit(words, tokens(other), ctx)
+        if alt > s { s = alt }
+    }
+    s = s - penalty(id, x.scale)
+    kind := text(x, r.cls)
+    if has_prefix(kind, "highway=") || has_prefix(kind, "place=") { s = s + 1.0 }
+    if number != "" {
+        for _, h := range houses_of(x, r) {
+            if fold(text(x, h.num)) == number {
+                s = s + 8.0
+                break
+            }
+        }
+    }
+}
+
+// osm_tag: key, key:value, :value, and the exclusions !key, !key:value, key:!value.
+func tag_ok(tags, cls) (yes) {
+    kv := split(cls, "=")
+    wanted := false
+    found := false
+    yes = true
+    for _, t := range tags {
+        neg := has_prefix(t, "!")
+        body := t
+        if neg { body = substr(t, 1, len(t)) }
+        p := split(body, ":")
+        key := p[0]
+        val := ""
+        if len(p) > 1 { val = p[1] }
+        negval := has_prefix(val, "!")
+        if negval { val = substr(val, 1, len(val)) }
+        keyhit := key == "" || key == kv[0]
+        valhit := val == "" || (len(kv) > 1 && val == kv[1])
+        if neg {
+            if keyhit && valhit { yes = false }
+        } else if negval {
+            if keyhit && valhit { yes = false }
+        } else {
+            wanted = true
+            if keyhit && valhit { found = true }
+        }
+    }
+    if wanted && !found { yes = false }
+}
+
+func allowed(x, r, o, atype) (yes) {
+    yes = true
+    if len(o.box) == 4 {
+        lat := float(r.lat) / 100000.0
+        lon := float(r.lon) / 100000.0
+        yes = lon >= o.box[0] && lat >= o.box[1] && lon <= o.box[2] && lat <= o.box[3]
+    }
+    if yes && len(o.countries) > 0 {
+        yes = false
+        cc := split(text(x, r.ctx), "|")[4]
+        for _, want := range o.countries { if to_lower(want) == cc { yes = true } }
+    }
+    if yes && len(o.layers) > 0 {
+        yes = false
+        for _, l := range o.layers { if l == atype { yes = true } }
+    }
+    if yes && len(o.tags) > 0 { yes = tag_ok(o.tags, text(x, r.cls)) }
+}
+
+func hit(x, id, number) (h) {
+    r := record(x, id)
+    c := split(text(x, r.ctx), "|")
+    lat := r.lat
+    lon := r.lon
+    hn := text(x, r.hn)
+    osm := r.osm
+    kind := text(x, r.cls)
+    atype := text(x, r.atype)
+    name := text(x, r.name)
+    street := text(x, r.street)
+    box := r.box
+    if number != "" {
+        for _, in_ := range houses_of(x, r) {
+            if fold(text(x, in_.num)) == number {
+                hn = text(x, in_.num)
+                lat = in_.lat
+                lon = in_.lon
+                osm = in_.osm
+                kind = "place=house"
+                atype = "house"
+                street = name
+                box = []int{}
+                break
+            }
+        }
+    }
+    extent := []float{}
+    for _, v := range box { extent = append(extent, float(v) / 100000.0) }
+    t := "N"
+    if osm % 4 == 1 { t = "W" }
+    if osm % 4 == 2 { t = "R" }
+    if osm == 0 { t = "" }
+    h = Hit{area: x.name, name: name, housenumber: hn, street: street, postcode: c[0], city: c[1], county: c[2], state: c[3], countrycode: c[4], osm: kind, osm_type: t, osm_id: osm / 4, atype: atype, lat: float(lat) / 100000.0, lon: float(lon) / 100000.0, extent: extent}
+}
+
+// Ids matching all words, skipping the word at index skip.
+func matches(x, words, skip) (ids) {
+    ids = []int{}
+    first := true
+    for i, w := range words {
+        if i == skip { continue }
+        l := union(x, expand(x, w, i == len(words) - 1))
+        if first { ids = l } else { ids = intersect(ids, l) }
+        first = false
+        if len(ids) == 0 { break }
+    }
+}
+
+// Scored candidates of one index. Strict wants every word; loose drops one at a time.
+func candidates(x, ix, typed, number, o, loose) (found) {
+    found = []Scored{}
+    words := respell(x, typed)
+    ids := matches(x, words, 0 - 1)
+    skip := len(words) - 1
+    for loose && len(ids) == 0 && len(words) > 1 && skip >= 0 {
+        ids = matches(x, words, skip)
+        skip = skip - 1
+    }
+    // Candidates come in rank order, so the rank penalty only grows: once `limit`
+    // of them score at least what any deeper one could reach, stop.
+    ceiling := 10.0 * float(len(words)) + 12.0
+    if number != "" { ceiling = ceiling + 8.0 }
+    if o.bias { ceiling = ceiling + 10.0 }
+    best := []float{}
+    for i, id := range ids {
+        if i == 3000 { break }
+        if len(best) == o.limit && best[0] >= ceiling - penalty(id, x.scale) { break }
+        r := record(x, id)
+        if !allowed(x, r, o, text(x, r.atype)) && !(number != "" && r.houses > 0 && allowed(x, r, o, "house")) { continue }
+        s := score(x, id, r, words, number)
+        if o.bias { s = s + 10.0 / (1.0 + sqrt(away(int(o.lat * 100000.0), int(o.lon * 100000.0), r.lat, r.lon, cos(o.lat * 0.017453292519943295))) / 9000.0) }
+        found = append(found, Scored{id: id, score: s, ix: ix})
+        // best holds the top scores, lowest first
+        if len(best) < o.limit {
+            best = append(best, s)
+            best = sort(best)
+        } else if s > best[0] {
+            best[0] = s
+            best = sort(best)
+        }
+    }
+}
+
+func search(xs, q, o) (hits) {
+    hits = []Hit{}
+    // A short number (optionally with a letter) after a word is a house number.
+    number := ""
+    words := []string{}
+    for i, t := range tokens(q) {
+        if i > 0 && number == "" && is_house(t) { number = t } else { words = append(words, t) }
+    }
+    if len(words) == 0 { return }
+    found := []Scored{}
+    for ix, x := range xs {
+        for _, f := range candidates(x, ix, words, number, o, false) { found = append(found, f) }
+    }
+    if len(found) == 0 {
+        for iy, y := range xs {
+            for _, g := range candidates(y, iy, words, number, o, true) { found = append(found, g) }
+        }
+    }
+    found = sort_by(found, func(a, b) { return a.score > b.score })
+    for i, best := range found {
+        if i == o.limit { break }
+        hits = append(hits, hit(xs[best.ix], best.id, number))
+    }
+}
+
+// The nearest places across all areas.
+func nearest(xs, lat, lon, o) (hits) {
+    all := []Hit{}
+    for _, x := range xs {
+        for _, h := range reverse(x, lat, lon, o) { all = append(all, h) }
+    }
+    squeeze := cos(lat * 0.017453292519943295)
+    all = sort_by(all, func(a, b) { return away(int(lat * 100000.0), int(lon * 100000.0), int(a.lat * 100000.0), int(a.lon * 100000.0), squeeze) < away(int(lat * 100000.0), int(lon * 100000.0), int(b.lat * 100000.0), int(b.lon * 100000.0), squeeze) })
+    hits = []Hit{}
+    for i, h := range all {
+        if i == o.limit { break }
+        hits = append(hits, h)
+    }
+}
+
+// An index directory, or a data directory holding one index per area.
+func open_set(root) (xs) {
+    xs = []Index{}
+    if file_size(root + "/places") >= 0 {
+        xs = append(xs, open_index(root))
+    } else {
+        for _, entry := range sort(list_dir(root)) {
+            if has_prefix(entry, ".") || file_size(root + "/" + entry + "/places") < 0 { continue }
+            x := open_index(root + "/" + entry)
+            x.name = entry
+            xs = append(xs, x)
+        }
+    }
+    if len(xs) == 0 { fail(92, "no_index", "no index in " + root + "; run: gazette add at --data " + root) }
+    top := 0
+    for _, y := range xs { if y.count > top { top = y.count } }
+    i := 0
+    for i < len(xs) {
+        z := xs[i]
+        if z.count > 0 { z.scale = top / z.count }
+        xs[i] = z
+        i = i + 1
+    }
+}
+
+// ---- reverse ----
+
+func cell_of(lat, lon) (c) { c = ((lat + 9000000) / 500) * 72000 + (lon + 18000000) / 500 }
+
+func cell_ids(x, c, ids) (out) {
+    out = ids
+    lo := 0
+    hi := x.ncells
+    for lo < hi {
+        mid := (lo + hi) / 2
+        if peek_u32(x.gdir, mid * 8) < c { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < x.ncells && peek_u32(x.gdir, lo * 8) == c {
+        n, off := get_var(x.grid, peek_u32(x.gdir, lo * 8 + 4))
+        id := 0
+        k := 0
+        for k < n {
+            d, next := get_var(x.grid, off)
+            off = next
+            id = id + d
+            out = append(out, id)
+            k = k + 1
+        }
+    }
+}
+
+func reverse(x, flat, flon, o) (hits) {
+    hits = []Hit{}
+    lat := int(flat * 100000.0)
+    lon := int(flon * 100000.0)
+    squeeze := cos(flat * 0.017453292519943295)
+    ids := []int{}
+    c := cell_of(lat, lon)
+    // a cell is 0.005 degrees, at least 370 m wide in Europe
+    ring := int(o.radius / 0.37) + 1
+    dy := 0 - ring
+    for dy <= ring {
+        dx := 0 - ring
+        for dx <= ring {
+            ids = cell_ids(x, c + dy * 72000 + dx, ids)
+            dx = dx + 1
+        }
+        dy = dy + 1
+    }
+    ids = sort(ids)
+    found := []Scored{}
+    numbers := make(map[int]string)
+    prev := 0 - 1
+    for _, id := range ids {
+        if id == prev { continue }
+        prev = id
+        r := record(x, id)
+        if !allowed(x, r, o, text(x, r.atype)) && !(r.houses > 0 && allowed(x, r, o, "house")) { continue }
+        best := away(lat, lon, r.lat, r.lon, squeeze)
+        hs := houses_of(x, r)
+        if len(hs) > 0 {
+            // A street is represented by its nearest house.
+            best = 1000000000000.0
+            for _, h := range hs {
+                d := away(lat, lon, h.lat, h.lon, squeeze)
+                if d < best {
+                    best = d
+                    numbers[id] = text(x, h.num)
+                }
+            }
+        }
+        // distances are in 1e-5 degrees of latitude: about 1.11 m
+        if sqrt(best) * 1.11 > o.radius * 1000.0 { continue }
+        found = append(found, Scored{id: id, score: best, ix: 0})
+    }
+    found = sort_by(found, func(a, b) { return a.score < b.score })
+    for i, f := range found {
+        if i == o.limit { break }
+        n := ""
+        if has(numbers, f.id) { n = fold(numbers[f.id]) }
+        hits = append(hits, hit(x, f.id, n))
+    }
+}
+
+func away(lat, lon, a, b, squeeze) (d) {
+    dy := float(a - lat)
+    dx := float(b - lon) * squeeze
+    d = dx * dx + dy * dy
+}

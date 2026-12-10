@@ -1,0 +1,43 @@
+// Varints and text folding.
+func zig(v) (z) { if v >= 0 { z = v * 2 } else { z = 0 - v * 2 - 1 } }
+
+func unzig(z) (v) { if z % 2 == 0 { v = z / 2 } else { v = 0 - (z + 1) / 2 } }
+
+func get_var(p, off) (v, next) {
+    v = 0
+    shift := 0
+    for {
+        c := peek_u8(p, off)
+        off = off + 1
+        v = v | ((c & 127) << shift)
+        if c < 128 { break }
+        shift = shift + 7
+    }
+    next = off
+}
+
+func fold(s) (r) {
+    r = to_lower(s)
+    // plain ASCII text only needs its punctuation turned into spaces
+    t := bytes(r)
+    high := false
+    punct := false
+    j := 0
+    for j < len(t) {
+        c := byte_at(t, j)
+        if c >= 128 { high = true }
+        if c == 39 || c == 40 || c == 41 || c == 44 || c == 45 || c == 46 || c == 47 { punct = true }
+        j = j + 1
+    }
+    if punct {
+        for _, mark := range []string{"-", "/", ",", ".", "(", ")", "'"} { r = replace(r, mark, " ") }
+    }
+    if !high { return }
+    from := []string{"Ä", "Ö", "Ü", "ä", "ö", "ü", "ß", "é", "è", "ê", "á", "à", "â", "í", "ó", "ô", "ú", "č", "š", "ž", "ř", "ć", "ő", "ű", "’", "ë", "ï", "î", "ç", "ñ", "å", "ø", "û", "ù", "É", "ý", "ł", "ś"}
+    to := []string{"a", "o", "u", "a", "o", "u", "ss", "e", "e", "e", "a", "a", "a", "i", "o", "o", "u", "c", "s", "z", "r", "c", "o", "u", " ", "e", "i", "i", "c", "n", "a", "o", "u", "u", "e", "y", "l", "s"}
+    i := 0
+    for i < len(from) {
+        r = replace(r, from[i], to[i])
+        i = i + 1
+    }
+}

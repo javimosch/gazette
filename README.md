@@ -1,0 +1,81 @@
+# gazette
+
+A small geocoder you run yourself: address and place search over OpenStreetMap,
+with a Photon-compatible HTTP API, in one binary. Written in
+[machin](https://github.com/javimosch/machin).
+
+Install only the countries your product needs.
+
+## Quick start
+
+Linux, with `curl`, `zstd` and `bash`. Building needs machin 0.151 or newer and
+a C compiler.
+
+    git clone https://github.com/javimosch/gazette && cd gazette
+    sh build.sh
+
+    ./gazette add at                  # download Austria and build its index
+    ./gazette add ch
+    ./gazette query ~/.gazette/data "getreidegasse 9 salzburg"
+    ./gazette daemon start            # 127.0.0.1:2322, serves every country installed
+
+    curl 'http://127.0.0.1:2322/api?q=getreidegasse+9+salzburg&lang=en'
+    curl 'http://127.0.0.1:2322/reverse?lat=48.2085&lon=16.3721'
+
+`add` takes a country code or a folder of
+[download1.graphhopper.com](https://download1.graphhopper.com/public/) such as
+`europe/austria`. `add <code> --update` rebuilds and keeps the previous index
+beside the new one. Data lives in `~/.gazette/data` (`--data` or `GAZETTE_DATA`).
+
+## API
+
+`/api` takes `q`, `limit`, `lang` (en, de, fr, it), `lat`, `lon`, `bbox`,
+`osm_tag`, `layer` and `countrycode`. `/reverse` takes `lat`, `lon`, `limit`,
+`radius`, `lang`, `osm_tag`, `layer`. Also `/status`, `/_health`, `/guide` and
+`/llms.txt`.
+
+Not covered: `/structured`; `zoom` and `location_bias_scale` are ignored.
+Responses have not been compared field by field with a Photon server, so test
+your client. There is no authentication: keep it on loopback or put a proxy in
+front.
+
+## For agents
+
+    gazette guide        # what it is and how to use it
+    gazette help-json    # every command, flag and exit code
+
+Follows the [agent-first CLI specs](https://cli-specs.intrane.fr/) for output,
+guide and daemon.
+
+## Measured
+
+Dumps of 2026-12-06, one shared 6-core machine under load.
+
+| country | index | build | peak build memory |
+|---|---|---|---|
+| Luxembourg | 5 MB | 5 s | 57 MB |
+| Switzerland + Liechtenstein | 68 MB | 74 s | 0.7 GB |
+| Austria | 81 MB | 96 s | 0.8 GB |
+| Germany (21 M house numbers) | 499 MB | 26 min | 4.9 GB |
+
+With all four installed, on 360 questions per country sampled from the same data
+that is indexed (so they measure finding, not coverage):
+
+| questions | right answer first | in the first five |
+|---|---|---|
+| Austria | 86% | 94% |
+| Germany | 92% | 97% |
+
+Query times need a quiet machine to be quoted; under heavy load the median was
+about 35 ms and the 95th percentile about 160 ms. Conformance with the CLI specs
+(output, guide, daemon): 34/34.
+
+See [docs/](docs/) for the vision, north star and roadmap.
+
+## Credits and licence
+
+Code: MIT. Data: © OpenStreetMap contributors,
+[ODbL](https://www.openstreetmap.org/copyright), through the
+[Photon](https://github.com/komoot/photon) dumps published by GraphHopper. If you
+serve results, you must credit OpenStreetMap. The idea of one small per-country
+geocoder owes much to [tachyon](https://github.com/marselnenaj/tachyon).

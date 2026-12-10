@@ -1,0 +1,114 @@
+// serve and daemon start|stop|status (cli-daemon-spec 2.1).
+extern "c" { header "unistd.h" fn getpid() int }
+
+func cmd_serve(dir, host, port) {
+    xs := open_set(dir)
+    eprintln("[serve] listening on http://" + host + ":" + str(port))
+    serve_on_quiet(host, port, func(req) { return api_route(xs, req) })
+}
+
+func quoted(s) (q) { q = "'" + replace(s, "'", "'\\''") + "'" }
+
+func state_dir() (d) {
+    d = env("HOME") + "/.gazette"
+    mkdir(d)
+}
+
+func probe_host(host) (h) {
+    h = host
+    if host == "0.0.0.0" { h = "127.0.0.1" }
+}
+
+// accepting: something takes connections. pid > 0: a gazette answered /_health.
+func probe(host, port) (accepting, pid) {
+    accepting = false
+    pid = 0
+    c := dial(probe_host(host), port)
+    if c < 0 { return }
+    accepting = true
+    socket_timeout(c, 800)
+    write(c, "GET /_health HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n\r\n")
+    got := ""
+    i := 0
+    for i < 8 {
+        chunk := read(c)
+        if chunk == "" { break }
+        got = got + chunk
+        i = i + 1
+    }
+    close(c)
+    mark := "\"service\":\"gazette\",\"pid\":"
+    a := index(got, mark)
+    if a >= 0 {
+        tail := substr(got, a + len(mark), len(got))
+        pid = parse_int(substr(tail, 0, index(tail, "}")))
+    }
+}
+
+func alive(pid) (yes) { yes = pid > 1 && system("kill -0 " + str(pid) + " 2>/dev/null") == 0 }
+
+func said(daemon, host, port, more) { println("{\"ok\":true,\"daemon\":\"" + daemon + "\",\"host\":" + json(host) + ",\"port\":" + str(port) + more + "}") }
+
+func daemon_start(dir, host, port) {
+    accepting, pid := probe(host, port)
+    if pid > 0 {
+        said("already_running", host, port, "")
+        return
+    }
+    if accepting { fail(100, "port_in_use", "port " + str(port) + " is in use and does not answer as gazette") }
+    open_set(dir)
+    log := state_dir() + "/gazette-" + str(port) + ".log"
+    code, self, e1 := exec("readlink /proc/$PPID/exe")
+    exe := trim(self)
+    if code != 0 || exe == "" { fail(110, "no_executable_path", "cannot resolve the gazette binary") }
+    c2, out, e2 := exec("nohup " + quoted(exe) + " serve --index " + quoted(dir) + " --host " + quoted(host) + " --port " + str(port) + " >>" + quoted(log) + " 2>&1 </dev/null & echo $!")
+    child := parse_int(trim(out))
+    i := 0
+    for i < 50 {
+        up, got := probe(host, port)
+        if got == child && child > 1 {
+            write_file(state_dir() + "/gazette-" + str(port) + ".pid", str(child))
+            said("started", host, port, ",\"log\":" + json(log))
+            return
+        }
+        if !alive(child) { break }
+        sleep(100)
+        i = i + 1
+    }
+    if alive(child) { system("kill -TERM " + str(child) + " 2>/dev/null") }
+    fail(100, "start_failed", "gazette did not become healthy; see " + log)
+}
+
+func daemon_stop(host, port) {
+    file := state_dir() + "/gazette-" + str(port) + ".pid"
+    record := parse_int(trim(read_file(file)))
+    accepting, pid := probe(host, port)
+    if pid > 0 {
+        if pid != record { fail(110, "not_ours", "a gazette answers on this port but daemon start did not launch it (pid " + str(pid) + "); stop it with whatever started it") }
+        system("kill -TERM " + str(pid))
+        i := 0
+        for i < 50 {
+            if !alive(pid) {
+                remove(file)
+                println("{\"ok\":true,\"daemon\":\"stopped\"}")
+                return
+            }
+            sleep(100)
+            i = i + 1
+        }
+        fail(110, "stop_timeout", "pid " + str(pid) + " did not exit")
+    }
+    if accepting || alive(record) { fail(110, "unverified", "cannot verify what is running; pid " + str(record) + ", file " + file + "; nothing was signalled") }
+    if record > 0 { remove(file) }
+    println("{\"ok\":true,\"daemon\":\"already_stopped\"}")
+}
+
+func daemon_status(host, port) {
+    accepting, pid := probe(host, port)
+    if pid > 0 {
+        said("running", host, port, "")
+    } else {
+        println("{\"ok\":true,\"daemon\":\"stopped\"}")
+        exit(3)
+    }
+}

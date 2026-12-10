@@ -1,0 +1,39 @@
+// Self-description: guide, help-json, llms.txt.
+func version() (v) { v = "0.3.0" }
+
+func llms() (s) {
+    s = "gazette: a Photon-compatible geocoder over OpenStreetMap data (ODbL).\nCLI: gazette guide\nHTTP: GET /guide\nQuick start:\n  GET /api?q=getreidegasse+9+salzburg\n  GET /reverse?lat=48.2085&lon=16.3721\n"
+}
+
+func guide_json() (s) {
+    s = "{\"ok\":true,\"version\":\"" + version() + "\",\"guide\":{" +
+    "\"gazette\":\"Photon-compatible geocoder in one binary\"," +
+    "\"one_liner\":\"Build an index from a Photon JSON dump, then search it from the CLI or over HTTP. No database, no JVM.\"," +
+    "\"model\":{\"index\":\"a directory of mmap-ed section files, rebuilt as a whole, never updated in place\",\"cli\":\"query and reverse open the index and answer once\",\"server\":\"serve exposes the Photon API on loopback\"}," +
+    "\"loop\":[\"gazette add at\",\"gazette add ch\",\"gazette daemon start\",\"curl 'http://127.0.0.1:2322/api?q=graz'\"]," +
+    "\"concepts\":{\"place\":\"a named object or street; house numbers hang off a street\",\"rank\":\"places are numbered by importance, so capped scans see the best first\"}," +
+    "\"commands\":{\"index\":[\"gazette add <code|continent/name> [--data DIR] [--update]\",\"gazette countries [--data DIR]\",\"gazette build <dir>\"],\"search\":[\"gazette query <dir> <text> [--limit N] [--lang L] [--geojson]\",\"gazette reverse <dir> <lat> <lon>\",\"gazette batch <dir>\"],\"server\":[\"gazette serve --index <dir> [--host H] [--port P]\",\"gazette daemon start|stop|status [--index <dir>] [--host H] [--port P]\"],\"self\":[\"gazette guide [--human]\",\"gazette help-json\",\"gazette version\"]}," +
+    "\"examples\":[{\"goal\":\"find an address\",\"do\":[\"gazette query idx 'mariahilfer strasse 45 wien'\"]},{\"goal\":\"what is at a point\",\"do\":[\"gazette reverse idx 48.2085 16.3721\"]}]," +
+    "\"gotchas\":[\"the server has no authentication and binds 127.0.0.1 unless --host says otherwise\",\"restart the daemon after rebuilding an index; do not rebuild into a directory being served\",\"a number below 5 characters after a word is read as a house number\",\"osm_tag, layer and bbox filter only the first 3000 candidates by importance\",\"zoom and location_bias_scale are accepted and ignored\",\"install only the countries your product needs; one server searches all of them\",\"add needs curl and zstd\"]," +
+    "\"see_also\":[\"gazette help-json\",\"gazette version\"]}}"
+}
+
+func guide_human() (s) {
+    s = "# gazette " + version() + "\n\nPhoton-compatible geocoder in one binary.\n\n## Loop\n\n1. zstd -dc dump.jsonl.zst | gazette build idx\n2. gazette query idx 'getreidegasse 9 salzburg'\n3. gazette daemon start --index idx\n4. curl 'http://127.0.0.1:2322/api?q=graz'\n\n## Gotchas\n\n- No authentication; binds 127.0.0.1 by default.\n- Restart the daemon after rebuilding an index.\n- `gazette help-json` lists every command."
+}
+
+func help_json() (s) {
+    s = "{\"ok\":true,\"version\":\"" + version() + "\",\"output\":\"json\",\"commands\":{" +
+    "\"add\":{\"args\":[\"country\"],\"flags\":[\"--data DIR\",\"--update\"],\"auth\":false}," +
+    "\"countries\":{\"flags\":[\"--data DIR\"],\"auth\":false}," +
+    "\"build\":{\"args\":[\"dir\"],\"stdin\":\"Photon JSON dump\",\"auth\":false}," +
+    "\"query\":{\"args\":[\"dir\",\"text\"],\"flags\":[\"--limit N\",\"--lang default|en|de|fr|it\",\"--geojson\",\"--json\"],\"auth\":false}," +
+    "\"reverse\":{\"args\":[\"dir\",\"lat\",\"lon\"],\"flags\":[\"--limit N\",\"--lang L\",\"--geojson\",\"--json\"],\"auth\":false}," +
+    "\"batch\":{\"args\":[\"dir\"],\"stdin\":\"one query per line, or reverse<TAB>lat<TAB>lon\",\"auth\":false}," +
+    "\"serve\":{\"flags\":[\"--index dir\",\"--host 127.0.0.1\",\"--port 2322\"],\"auth\":false}," +
+    "\"daemon\":{\"args\":[\"start|stop|status\"],\"flags\":[\"--index dir\",\"--host 127.0.0.1\",\"--port 2322\"],\"auth\":false}," +
+    "\"guide\":{\"flags\":[\"--human\",\"--json\"],\"auth\":false}," +
+    "\"help-json\":{\"auth\":false},\"version\":{\"flags\":[\"--json\"],\"auth\":false}}," +
+    "\"exit_codes\":{\"0\":\"success\",\"3\":\"daemon status: stopped\",\"80\":\"usage\",\"85\":\"invalid value\",\"92\":\"index missing or unreadable\",\"100\":\"port or daemon start failure\",\"110\":\"internal, or refused to signal\"}," +
+    "\"env\":[\"GAZETTE_DATA\",\"GAZETTE_INDEX\",\"GAZETTE_HOST\",\"GAZETTE_PORT\",\"HOME\"],\"see_also\":[\"gazette guide\"]}"
+}

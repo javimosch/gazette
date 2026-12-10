@@ -1,0 +1,52 @@
+// add and countries: one index per area under the data directory.
+
+// The folder of a country on download1.graphhopper.com, or the path itself.
+func area_path(code) (path) {
+    known := []string{"al=europe/albania", "ad=europe/andorra", "at=europe/austria", "by=europe/belarus", "be=europe/belgium", "ba=europe/bosnia-herzegovina", "gb=europe/british-islands", "ie=europe/british-islands", "bg=europe/bulgaria", "hr=europe/croatia", "cy=europe/cyprus", "cz=europe/czech-republic", "dk=europe/denmark", "fi=europe/finland", "fr=europe/france-monacco", "ge=europe/georgia", "de=europe/germany", "gr=europe/greece", "hu=europe/hungary", "is=europe/iceland-faroe", "it=europe/italy", "xk=europe/kosovo", "lu=europe/luxemburg", "mk=europe/macedonia", "mt=europe/malta", "md=europe/moldova", "me=europe/montenegro", "nl=europe/netherlands", "no=europe/norway", "pl=europe/poland", "pt=europe/portugal", "ro=europe/romania", "ru=europe/russia", "rs=europe/serbia", "sk=europe/slovakia", "si=europe/slovenia", "es=europe/spain", "se=europe/sweden", "ch=europe/switzerland-liechtenstein", "li=europe/switzerland-liechtenstein", "tr=europe/turkey", "ua=europe/ukraine"}
+    path = ""
+    for _, k := range known {
+        kv := split(k, "=")
+        if kv[0] == code { path = kv[1] }
+    }
+    if path == "" && regex_match(code, "^[a-z-]+/[a-z-]+$") { path = code }
+}
+
+func cmd_add(code, data, update) {
+    path := area_path(code)
+    if path == "" { fail(85, "unknown_area", "use a country code such as at, de or ch, or a download1.graphhopper.com path such as europe/austria") }
+    leaf := split(path, "/")[1]
+    target := data + "/" + leaf
+    exists := file_size(target + "/places") >= 0
+    if exists && !update { fail(95, "already_installed", leaf + " is installed; add --update to rebuild it") }
+    if system("command -v curl >/dev/null && command -v zstd >/dev/null") != 0 { fail(92, "missing_tool", "curl and zstd are needed") }
+    if system("mkdir -p " + quoted(data)) != 0 { fail(110, "mkdir_failed", "cannot create " + data) }
+    code2, self, e := exec("readlink /proc/$PPID/exe")
+    exe := trim(self)
+    if code2 != 0 || exe == "" { fail(110, "no_executable_path", "cannot resolve the gazette binary") }
+    url := "https://download1.graphhopper.com/public/" + path + "/photon-dump-" + leaf + "-1.0-latest.jsonl.zst"
+    stamp := str(now_ms())
+    fresh := data + "/." + leaf + ".new-" + stamp
+    eprintln("gazette: building " + leaf + " from " + url)
+    // streamed: nothing but the index is written to disk
+    script := "set -o pipefail; curl -fsSL " + quoted(url) + " | zstd -dc | " + quoted(exe) + " build " + quoted(fresh) + " >&2"
+    if system("bash -c " + quoted(script)) != 0 { fail(100, "add_failed", "download or build failed for " + url) }
+    old := ""
+    if exists {
+        old = data + "/." + leaf + ".old-" + stamp
+        if rename(target, old) != 0 { fail(110, "swap_failed", "cannot move " + target) }
+    }
+    if rename(fresh, target) != 0 { fail(110, "swap_failed", "cannot install " + target) }
+    println("{\"ok\":true,\"added\":" + json(leaf) + ",\"dir\":" + json(target) + ",\"previous\":" + json(old) + "}")
+}
+
+func cmd_countries(data) {
+    out := []string{}
+    for _, entry := range sort(list_dir(data)) {
+        dir := data + "/" + entry
+        if has_prefix(entry, ".") || file_size(dir + "/places") < 0 { continue }
+        total := 0
+        for _, f := range list_dir(dir) { total = total + file_size(dir + "/" + f) }
+        out = append(out, "{\"name\":" + json(entry) + ",\"bytes\":" + str(total) + "}")
+    }
+    println("{\"ok\":true,\"data\":" + json(data) + ",\"countries\":[" + join(out, ",") + "]}")
+}

@@ -1,0 +1,553 @@
+// Build: Photon JSON dump on stdin -> mmap-able section files.
+type Name struct { name string }
+type Addr struct { city string  county string  state string  street string }
+type Place struct {
+    object_type string
+    object_id int
+    osm_key string
+    osm_value string
+    address_type string
+    importance float
+    housenumber string
+    postcode string
+    country_code string
+    name Name
+    address Addr
+    centroid []float
+    bbox []float
+}
+type Line struct { content []Place }
+type Country struct { country_code string }
+type Countries struct { content []Country }
+
+func clean(s) (r) { r = replace(replace(replace(s, "\t", " "), "\n", " "), "|", " ") }
+
+// The string value that follows "key":" in a JSON text, unescaped; "" if absent.
+// Keys such as name:en cannot be struct fields, so they are read this way.
+func jstr(line, key) (v) {
+    v = ""
+    mark := "\"" + key + "\":\""
+    a := index(line, mark)
+    if a < 0 { return }
+    a = a + len(mark)
+    // jump from quote to quote; one preceded by an odd run of backslashes is escaped
+    n := len(line)
+    end := a
+    span := 64
+    for end < n {
+        q := index(substr(line, end, end + span), "\"")
+        if q < 0 {
+            if end + span >= n { break }
+            span = span * 4
+        } else {
+            end = end + q
+            slashes := 0
+            for end - slashes - 1 >= a && substr(line, end - slashes - 1, end - slashes) == "\\" { slashes = slashes + 1 }
+            if slashes % 2 == 0 { break }
+            end = end + 1
+        }
+    }
+    v = clean(replace(replace(substr(line, a, end), "\\\"", "\""), "\\\\", "\\"))
+}
+
+// default, en, de, fr, it, alt: joined with \x{0001}-free separator "|"
+func variants(line, prefix, def) (v) {
+    v = ""
+    en := jstr(line, prefix + ":en")
+    de := jstr(line, prefix + ":de")
+    fr := jstr(line, prefix + ":fr")
+    it := jstr(line, prefix + ":it")
+    alt := ""
+    if prefix == "name" { alt = jstr(line, "alt_name") }
+    if en == def { en = "" }
+    if de == def { de = "" }
+    if fr == def { fr = "" }
+    if it == def { it = "" }
+    if en + de + fr + it + alt != "" { v = en + "|" + de + "|" + fr + "|" + it + "|" + alt }
+}
+
+func degrees(f) (s) { s = str(int(f * 100000.0)) }
+
+// Everything the build keeps. All members are raw-memory handles.
+type Db struct {
+    strs Pool
+    vals Pool
+    boxes Pool
+    trans int
+    pname int  pctx int  pcls int  plat int  plon int  pimp int  pgrp int  posm int  ptype int  pstreet int  phn int  pbox int
+    groups int  gstreet int  gctx int
+    hg int  hnum int  hlat int  hlon int  hosm int
+}
+
+func new_db() (d) {
+    d = Db{strs: pool(), vals: pool(), boxes: pool(), trans: imap(), pname: vec(), pctx: vec(), pcls: vec(), plat: vec(), plon: vec(), pimp: vec(), pgrp: vec(), posm: vec(), ptype: vec(), pstreet: vec(), phn: vec(), pbox: vec(), groups: imap(), gstreet: vec(), gctx: vec(), hg: vec(), hnum: vec(), hlat: vec(), hlon: vec(), hosm: vec()}
+    zero := intern(d.strs, "")
+    none := intern(d.boxes, "")
+}
+
+// Remember the translated spellings of a text, first non-empty set wins.
+func translate(d, id, v) {
+    if v != "" && iget(d.trans, id) < 0 { iset(d.trans, id, intern(d.vals, v)) }
+}
+
+func countries(d, line) {
+    parts := split(line, "\"country_code\":\"")
+    for i, part := range parts {
+        if i == 0 { continue }
+        def := jstr(part, "name")
+        translate(d, intern(d.strs, "cc:" + substr(part, 0, 2)), def + "|" + jstr(part, "name:en") + "|" + jstr(part, "name:de") + "|" + jstr(part, "name:fr") + "|" + jstr(part, "name:it"))
+    }
+}
+
+func place(d, line) {
+    l := parse(line, Line{})
+    if len(l.content) == 0 { return }
+    p := l.content[0]
+    if len(p.centroid) != 2 { return }
+    a := p.address
+    city := clean(a.city)
+    county := clean(a.county)
+    state := clean(a.state)
+    ctx := intern(d.strs, clean(p.postcode) + "|" + city + "|" + county + "|" + state + "|" + clean(p.country_code))
+    translate(d, intern(d.strs, city), variants(line, "city", city))
+    translate(d, intern(d.strs, county), variants(line, "county", county))
+    translate(d, intern(d.strs, state), variants(line, "state", state))
+    kind := 0
+    if p.object_type == "W" { kind = 1 }
+    if p.object_type == "R" { kind = 2 }
+    osm := p.object_id * 4 + kind
+    lat := int(p.centroid[1] * 100000.0)
+    lon := int(p.centroid[0] * 100000.0)
+    name := clean(p.name.name)
+    number := clean(p.housenumber)
+    street := clean(a.street)
+    if name != "" {
+        box := ""
+        if len(p.bbox) == 4 && (p.bbox[0] != p.bbox[2] || p.bbox[1] != p.bbox[3]) {
+            box = degrees(p.bbox[0]) + "," + degrees(p.bbox[1]) + "," + degrees(p.bbox[2]) + "," + degrees(p.bbox[3])
+        }
+        id := intern(d.strs, name)
+        translate(d, id, variants(line, "name", name))
+        vpush(d.pname, id)
+        vpush(d.pctx, ctx)
+        vpush(d.pcls, intern(d.strs, p.osm_key + "=" + p.osm_value))
+        vpush(d.plat, lat)
+        vpush(d.plon, lon)
+        vpush(d.pimp, int(p.importance * 1000000000.0))
+        vpush(d.pgrp, 0 - 1)
+        vpush(d.posm, osm)
+        vpush(d.ptype, intern(d.strs, p.address_type))
+        vpush(d.pstreet, intern(d.strs, street))
+        vpush(d.phn, intern(d.strs, number))
+        vpush(d.pbox, intern(d.boxes, box))
+    }
+    if number != "" {
+        on := street
+        if on == "" { on = city }
+        if on == "" { return }
+        sid := intern(d.strs, on)
+        key := sid * 268435456 + ctx
+        g := iget(d.groups, key)
+        if g < 0 {
+            g = vlen(d.gstreet)
+            iset(d.groups, key, g)
+            vpush(d.gstreet, sid)
+            vpush(d.gctx, ctx)
+        }
+        vpush(d.hg, g)
+        vpush(d.hnum, intern(d.strs, number))
+        vpush(d.hlat, lat)
+        vpush(d.hlon, lon)
+        vpush(d.hosm, osm)
+    }
+}
+
+func read_dump(d) (lines) {
+    lines = 0
+    for {
+        more := true
+        arena {
+            line := input()
+            if line == "" {
+                more = false
+            } else if index(line, "\"type\":\"Place\"") >= 0 {
+                place(d, line)
+            } else if index(line, "\"type\":\"CountryInfo\"") >= 0 {
+                countries(d, line)
+            }
+        }
+        if !more { break }
+        lines = lines + 1
+        if lines % 1000000 == 0 { eprintln("gazette: " + str(lines) + " lines") }
+    }
+}
+
+func is_street(cls) (yes) {
+    yes = has_prefix(cls, "highway=") && cls != "highway=bus_stop" && cls != "highway=platform" && cls != "highway=services" && cls != "highway=rest_area" && cls != "highway=elevator"
+}
+
+func put_box(b, box, lat, lon) {
+    if box == "" {
+        put_var(b, 0)
+    } else {
+        put_var(b, 1)
+        v := split(box, ",")
+        i := 0
+        for i < 4 {
+            n := parse_int(v[i])
+            if i % 2 == 0 { put_var(b, zig(n - lon)) } else { put_var(b, zig(n - lat)) }
+            i = i + 1
+        }
+    }
+}
+
+// Union of two boxes in the dump's order: west, north, east, south.
+func merge_box(a, b) (r) {
+    if a == "" {
+        r = b
+    } else if b == "" {
+        r = a
+    } else {
+        x := split(a, ",")
+        y := split(b, ",")
+        west := parse_int(x[0])
+        north := parse_int(x[1])
+        east := parse_int(x[2])
+        south := parse_int(x[3])
+        if parse_int(y[0]) < west { west = parse_int(y[0]) }
+        if parse_int(y[1]) > north { north = parse_int(y[1]) }
+        if parse_int(y[2]) > east { east = parse_int(y[2]) }
+        if parse_int(y[3]) < south { south = parse_int(y[3]) }
+        r = str(west) + "," + str(north) + "," + str(east) + "," + str(south)
+    }
+}
+
+// One entry per (street name, context): the most important segment stands for all.
+// same[i] is the entry that stands for i.
+func merge_streets(d) (same) {
+    byname := imap()
+    same = vec()
+    m := 0
+    for m < vlen(d.pname) {
+        vpush(same, m)
+        arena {
+            if is_street(pstr(d.strs, vget(d.pcls, m))) {
+                key := vget(d.pname, m) * 268435456 + vget(d.pctx, m)
+                prior := iget(byname, key)
+                if prior < 0 {
+                    iset(byname, key, m)
+                } else {
+                    keep := prior
+                    drop := m
+                    if vget(d.pimp, m) > vget(d.pimp, prior) {
+                        keep = m
+                        drop = prior
+                        iset(byname, key, m)
+                    }
+                    vset(d.pbox, keep, intern(d.boxes, merge_box(pstr(d.boxes, vget(d.pbox, keep)), pstr(d.boxes, vget(d.pbox, drop)))))
+                    vset(same, drop, keep)
+                }
+            }
+        }
+        m = m + 1
+    }
+    // an entry replaced twice points through the chain
+    m = 0
+    for m < vlen(same) {
+        k := vget(same, m)
+        for vget(same, k) != k { k = vget(same, k) }
+        vset(same, m, k)
+        m = m + 1
+    }
+    // hang each house group on its street, creating the street when the dump has none
+    cls := intern(d.strs, "highway=street")
+    atype := intern(d.strs, "street")
+    first := vzeros(vlen(d.gstreet))
+    h := vlen(d.hg) - 1
+    for h >= 0 {
+        vset(first, vget(d.hg, h), h)
+        h = h - 1
+    }
+    g := 0
+    for g < vlen(d.gstreet) {
+        at := iget(byname, vget(d.gstreet, g) * 268435456 + vget(d.gctx, g))
+        if at >= 0 {
+            vset(d.pgrp, at, g)
+        } else {
+            vpush(same, vlen(d.pname))
+            vpush(d.pname, vget(d.gstreet, g))
+            vpush(d.pctx, vget(d.gctx, g))
+            vpush(d.pcls, cls)
+            vpush(d.plat, vget(d.hlat, vget(first, g)))
+            vpush(d.plon, vget(d.hlon, vget(first, g)))
+            vpush(d.pimp, 40000000)
+            vpush(d.pgrp, g)
+            vpush(d.posm, 0)
+            vpush(d.ptype, atype)
+            vpush(d.pstreet, 0)
+            vpush(d.phn, 0)
+            vpush(d.pbox, 0)
+        }
+        g = g + 1
+    }
+}
+
+func build(dir) {
+    d := new_db()
+    lines := read_dump(d)
+    eprintln("gazette: merging streets")
+    same := merge_streets(d)
+    nplaces := vlen(d.pname)
+    ngroups := vlen(d.gstreet)
+    nhouses := vlen(d.hg)
+
+    // houses of each group, in dump order
+    start := vzeros(ngroups + 1)
+    i := 0
+    for i < nhouses {
+        g := vget(d.hg, i)
+        vset(start, g + 1, vget(start, g + 1) + 1)
+        i = i + 1
+    }
+    i = 0
+    for i < ngroups {
+        vset(start, i + 1, vget(start, i + 1) + vget(start, i))
+        i = i + 1
+    }
+    order := vzeros(nhouses)
+    fill := vzeros(ngroups)
+    i = 0
+    for i < nhouses {
+        g := vget(d.hg, i)
+        vset(order, vget(start, g) + vget(fill, g), i)
+        vset(fill, g, vget(fill, g) + 1)
+        i = i + 1
+    }
+
+    // rank by importance, dump order on ties
+    keys := []int{}
+    i = 0
+    for i < nplaces {
+        if vget(same, i) == i { keys = append(keys, (2000000000 - vget(d.pimp, i)) * 67108864 + i) }
+        i = i + 1
+    }
+    ranked := sort(keys)
+    n := len(ranked)
+    eprintln("gazette: writing " + str(n) + " places")
+
+    houses := buf()
+    goff := vzeros(ngroups)
+    i = 0
+    for i < ngroups {
+        vset(goff, i, blen(houses))
+        put_var(houses, vget(start, i + 1) - vget(start, i))
+        la := 0
+        lo := 0
+        po := 0
+        k := vget(start, i)
+        for k < vget(start, i + 1) {
+            h := vget(order, k)
+            put_var(houses, vget(d.hnum, h))
+            put_var(houses, zig(vget(d.hlat, h) - la))
+            put_var(houses, zig(vget(d.hlon, h) - lo))
+            put_var(houses, zig(vget(d.hosm, h) - po))
+            la = vget(d.hlat, h)
+            lo = vget(d.hlon, h)
+            po = vget(d.hosm, h)
+            k = k + 1
+        }
+        i = i + 1
+    }
+
+    // places (offset every 16 records) and (word, rank) pairs
+    places := buf()
+    pidx := buf()
+    words := pool()
+    pw := vec()
+    pr := vec()
+    last := vec()
+    rankof := vzeros(nplaces)
+    r := 0
+    for r < n {
+        p := ranked[r] % 67108864
+        vset(rankof, p, r)
+        arena {
+            if r % 16 == 0 { put_u32(pidx, blen(places)) }
+            lat := vget(d.plat, p)
+            lon := vget(d.plon, p)
+            put_var(places, vget(d.pname, p))
+            put_var(places, vget(d.pctx, p))
+            put_var(places, vget(d.pcls, p))
+            put_var(places, zig(lat))
+            put_var(places, zig(lon))
+            g := vget(d.pgrp, p)
+            if g < 0 { put_var(places, 0) } else { put_var(places, vget(goff, g) + 1) }
+            put_var(places, vget(d.posm, p))
+            put_var(places, vget(d.ptype, p))
+            put_var(places, vget(d.pstreet, p))
+            put_var(places, vget(d.phn, p))
+            put_box(places, pstr(d.boxes, vget(d.pbox, p)), lat, lon)
+            c := split(pstr(d.strs, vget(d.pctx, p)), "|")
+            all := pstr(d.strs, vget(d.pname, p)) + " " + c[0] + " " + c[1]
+            tn := iget(d.trans, vget(d.pname, p))
+            if tn >= 0 { all = all + " " + replace(pstr(d.vals, tn), "|", " ") }
+            tc := iget(d.trans, intern(d.strs, c[1]))
+            if tc >= 0 { all = all + " " + replace(pstr(d.vals, tc), "|", " ") }
+            for _, w := range tokens(all) {
+                id := intern(words, w)
+                if id == vlen(last) { vpush(last, 0 - 1) }
+                if vget(last, id) != r {
+                    vset(last, id, r)
+                    vpush(pw, id)
+                    vpush(pr, r)
+                }
+            }
+        }
+        r = r + 1
+    }
+
+    sbuf := buf()
+    sidx := buf()
+    i = 0
+    for i < pcount(d.strs) {
+        if i % 16 == 0 { put_u32(sidx, blen(sbuf)) }
+        arena { put_str(sbuf, pstr(d.strs, i)) }
+        i = i + 1
+    }
+    // translations, sorted by the default text
+    labels := []string{}
+    i = 0
+    for i < pcount(d.strs) {
+        if iget(d.trans, i) >= 0 { labels = append(labels, pstr(d.strs, i)) }
+        i = i + 1
+    }
+    tbuf := buf()
+    tidx := buf()
+    for _, label := range sort(labels) {
+        arena {
+            put_u32(tidx, blen(tbuf))
+            put_str(tbuf, label)
+            put_str(tbuf, pstr(d.vals, iget(d.trans, intern(d.strs, label))))
+        }
+    }
+
+    eprintln("gazette: writing words")
+    nwords := pcount(words)
+    wfirst := vzeros(nwords + 1)
+    i = 0
+    for i < vlen(pw) {
+        id := vget(pw, i)
+        vset(wfirst, id + 1, vget(wfirst, id + 1) + 1)
+        i = i + 1
+    }
+    i = 0
+    for i < nwords {
+        vset(wfirst, i + 1, vget(wfirst, i + 1) + vget(wfirst, i))
+        i = i + 1
+    }
+    used := vzeros(nwords)
+    flat := vzeros(vlen(pw))
+    i = 0
+    for i < vlen(pw) {
+        id := vget(pw, i)
+        vset(flat, vget(wfirst, id) + vget(used, id), vget(pr, i))
+        vset(used, id, vget(used, id) + 1)
+        i = i + 1
+    }
+    vocab := []string{}
+    i = 0
+    for i < nwords {
+        vocab = append(vocab, pstr(words, i))
+        i = i + 1
+    }
+    wbuf := buf()
+    widx := buf()
+    postings := buf()
+    poff := buf()
+    wmask := buf()
+    wlen := buf()
+    for _, w := range sort(vocab) {
+        arena {
+            id := intern(words, w)
+            mask := letters(w)
+            put_u32(wmask, mask & 4294967295)
+            put_u32(wmask, ushr(mask, 32))
+            size := len(w)
+            if size > 255 { size = 255 }
+            put(wlen, size)
+            put_u32(widx, blen(wbuf))
+            put_str(wbuf, w)
+            put_u32(poff, blen(postings))
+            put_var(postings, vget(used, id))
+            prev := 0
+            j := vget(wfirst, id)
+            for j < vget(wfirst, id + 1) {
+                put_var(postings, vget(flat, j) - prev)
+                prev = vget(flat, j)
+                j = j + 1
+            }
+        }
+    }
+
+    // reverse grid: cell -> places; a street is listed in every cell it touches
+    eprintln("gazette: writing grid")
+    pairs := []int{}
+    q := 0
+    for q < nplaces {
+        keep := vget(same, q)
+        g := vget(d.pgrp, q)
+        if keep != q || g < 0 { pairs = append(pairs, cell_of(vget(d.plat, q), vget(d.plon, q)) * 67108864 + vget(rankof, keep)) }
+        if g >= 0 {
+            k := vget(start, g)
+            for k < vget(start, g + 1) {
+                h := vget(order, k)
+                pairs = append(pairs, cell_of(vget(d.hlat, h), vget(d.hlon, h)) * 67108864 + vget(rankof, q))
+                k = k + 1
+            }
+        }
+        q = q + 1
+    }
+    cells := sort(pairs)
+    grid := buf()
+    gdir := buf()
+    members := vec()
+    q = 0
+    for q < len(cells) {
+        cell := cells[q] / 67108864
+        poke_i64(members, 8, 0)
+        for q < len(cells) && cells[q] / 67108864 == cell {
+            pid := cells[q] % 67108864
+            if vlen(members) == 0 || vget(members, vlen(members) - 1) != pid { vpush(members, pid) }
+            q = q + 1
+        }
+        put_u32(gdir, cell)
+        put_u32(gdir, blen(grid))
+        put_var(grid, vlen(members))
+        prev := 0
+        j := 0
+        for j < vlen(members) {
+            put_var(grid, vget(members, j) - prev)
+            prev = vget(members, j)
+            j = j + 1
+        }
+    }
+
+    if blen(sbuf) > 4294967295 || blen(places) > 4294967295 || blen(houses) > 4294967295 || blen(postings) > 4294967295 { fail(110, "index_too_large", "a section passed 4 GB; build smaller areas") }
+    mkdir(dir)
+    save(dir + "/places", places)
+    save(dir + "/places.idx", pidx)
+    save(dir + "/houses", houses)
+    save(dir + "/strings", sbuf)
+    save(dir + "/strings.idx", sidx)
+    save(dir + "/trans", tbuf)
+    save(dir + "/trans.idx", tidx)
+    save(dir + "/words", wbuf)
+    save(dir + "/words.idx", widx)
+    save(dir + "/words.mask", wmask)
+    save(dir + "/words.len", wlen)
+    save(dir + "/postings", postings)
+    save(dir + "/postings.idx", poff)
+    save(dir + "/grid", grid)
+    save(dir + "/grid.idx", gdir)
+    println("{\"ok\":true,\"lines\":" + str(lines) + ",\"places\":" + str(n) + ",\"streets_with_houses\":" + str(ngroups) + ",\"houses\":" + str(nhouses) + ",\"words\":" + str(nwords) + ",\"strings\":" + str(pcount(d.strs)) + "}")
+}

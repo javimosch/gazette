@@ -1,0 +1,130 @@
+// Photon-compatible HTTP API.
+func str_field(key, val) (s) {
+    s = ""
+    if val != "" { s = ",\"" + key + "\":" + json(val) }
+}
+
+func feature(x, h, lang) (out) {
+    p := "\"type\":" + json(h.atype)
+    if h.osm_type != "" { p = p + str_field("osm_type", h.osm_type) + ",\"osm_id\":" + str(h.osm_id) }
+    kv := split(h.osm, "=")
+    p = p + str_field("osm_key", kv[0])
+    if len(kv) > 1 { p = p + str_field("osm_value", kv[1]) }
+    if h.osm != "place=house" || h.name != h.street { p = p + str_field("name", localized(x, h.name, lang)) }
+    p = p + str_field("housenumber", h.housenumber) + str_field("street", h.street) + str_field("postcode", h.postcode)
+    p = p + str_field("city", localized(x, h.city, lang)) + str_field("county", localized(x, h.county, lang)) + str_field("state", localized(x, h.state, lang))
+    p = p + str_field("country", country_name(x, h.countrycode, lang)) + str_field("countrycode", to_upper(h.countrycode))
+    if len(h.extent) == 4 { p = p + ",\"extent\":" + json(h.extent) }
+    out = "{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[" + json(h.lon) + "," + json(h.lat) + "]},\"properties\":{" + p + "}}"
+}
+
+func area_of(xs, name) (x) {
+    x = xs[0]
+    for _, y := range xs { if y.name == name { x = y } }
+}
+
+func collection(xs, hits, lang) (out) {
+    parts := []string{}
+    for _, h := range hits { parts = append(parts, feature(area_of(xs, h.area), h, lang)) }
+    out = "{\"type\":\"FeatureCollection\",\"features\":[" + join(parts, ",") + "]}"
+}
+
+// Every value of a repeatable query parameter, URL-decoded.
+func params(req, name) (out) {
+    out = []string{}
+    qi := index(req.path, "?")
+    if qi < 0 { return }
+    for _, part := range split(substr(req.path, qi + 1, len(req.path)), "&") {
+        eq := index(part, "=")
+        if eq > 0 && substr(part, 0, eq) == name { out = append(out, url_decode(substr(part, eq + 1, len(part)))) }
+    }
+}
+
+func numeric(s) (yes) { yes = s != "" && regex_match(s, "^-?[0-9]+([.][0-9]+)?$") }
+
+// Options from the query string; err names the first bad parameter.
+func options(req, limit) (o, err) {
+    o = defaults()
+    o.limit = limit
+    err = ""
+    l := query(req, "limit")
+    if l != "" {
+        if numeric(l) { o.limit = int(parse_float(l)) } else { err = "limit" }
+        if o.limit < 1 || o.limit > 50 { err = "limit" }
+    }
+    o.lang = query(req, "lang")
+    if o.lang != "" && o.lang != "default" && o.lang != "en" && o.lang != "de" && o.lang != "fr" && o.lang != "it" { err = "lang (default, en, de, fr, it)" }
+    lat := query(req, "lat")
+    lon := query(req, "lon")
+    if lat != "" || lon != "" {
+        if numeric(lat) && numeric(lon) {
+            o.bias = true
+            o.lat = parse_float(lat)
+            o.lon = parse_float(lon)
+        } else {
+            err = "lat/lon"
+        }
+    }
+    box := query(req, "bbox")
+    if box != "" {
+        v := split(box, ",")
+        if len(v) == 4 && numeric(v[0]) && numeric(v[1]) && numeric(v[2]) && numeric(v[3]) {
+            for _, n := range v { o.box = append(o.box, parse_float(n)) }
+        } else {
+            err = "bbox (minLon,minLat,maxLon,maxLat)"
+        }
+    }
+    r := query(req, "radius")
+    if r != "" {
+        if numeric(r) { o.radius = parse_float(r) } else { err = "radius" }
+        if o.radius < 0.01 { o.radius = 0.01 }
+        if o.radius > 5.0 { o.radius = 5.0 }
+    }
+    o.tags = params(req, "osm_tag")
+    o.layers = params(req, "layer")
+    for _, c := range params(req, "countrycode") {
+        for _, one := range split(c, ",") { if one != "" { o.countries = append(o.countries, one) } }
+    }
+}
+
+func api_error(status, msg) (res) { res = response(status, "application/json; charset=utf-8", "{\"message\":" + json(msg) + "}") }
+
+func api_json(body) (res) { res = response("200 OK", "application/json; charset=utf-8", body) }
+
+func api_route(xs, req) (res) {
+    path := req.path
+    qi := index(path, "?")
+    if qi >= 0 { path = substr(path, 0, qi) }
+    if req.method != "GET" {
+        res = api_error("405 Method Not Allowed", "only GET is supported")
+    } else if path == "/_health" {
+        res = api_json("{\"ok\":true,\"service\":\"gazette\",\"pid\":" + str(getpid()) + "}")
+    } else if path == "/status" {
+        res = api_json("{\"status\":\"Ok\",\"version\":" + json(version()) + "}")
+    } else if path == "/guide" {
+        res = api_json(guide_json())
+    } else if path == "/llms.txt" {
+        res = response("200 OK", "text/plain; charset=utf-8", llms())
+    } else if path == "/api" {
+        o, err := options(req, 15)
+        q := query(req, "q")
+        if err != "" {
+            res = api_error("400 Bad Request", "invalid parameter " + err)
+        } else if trim(q) == "" || len(q) > 500 {
+            res = api_error("400 Bad Request", "q must be 1 to 500 bytes")
+        } else {
+            res = api_json(collection(xs, search(xs, q, o), o.lang))
+        }
+    } else if path == "/reverse" {
+        o, err := options(req, 1)
+        if err != "" || !o.bias {
+            res = api_error("400 Bad Request", "reverse needs numeric lat and lon " + err)
+        } else if o.lat < 0.0 - 85.0 || o.lat > 85.0 || o.lon < 0.0 - 180.0 || o.lon > 180.0 {
+            res = api_error("400 Bad Request", "lat/lon out of range")
+        } else {
+            res = api_json(collection(xs, nearest(xs, o.lat, o.lon, o), o.lang))
+        }
+    } else {
+        res = api_error("404 Not Found", "unknown path; see /guide")
+    }
+}

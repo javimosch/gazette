@@ -1,0 +1,181 @@
+// Growable raw-memory stores. They live outside the arenas, so a build can free
+// every temporary per line and keep only what the index needs.
+// A handle is a pointer to a header {data, length, capacity}.
+
+func vec() (v) {
+    v = alloc(24)
+    poke_i64(v, 0, alloc(8192))
+    poke_i64(v, 16, 1024)
+}
+
+func vlen(v) (n) { n = peek_i64(v, 8) }
+func vget(v, i) (x) { x = peek_i64(peek_i64(v, 0), i * 8) }
+func vset(v, i, x) { poke_i64(peek_i64(v, 0), i * 8, x) }
+
+func vpush(v, x) {
+    n := peek_i64(v, 8)
+    cap := peek_i64(v, 16)
+    data := peek_i64(v, 0)
+    if n >= cap {
+        bigger := alloc(cap * 16)
+        k := 0
+        for k < n {
+            poke_i64(bigger, k * 8, peek_i64(data, k * 8))
+            k = k + 1
+        }
+        free(data)
+        data = bigger
+        poke_i64(v, 0, data)
+        poke_i64(v, 16, cap * 2)
+    }
+    poke_i64(data, n * 8, x)
+    poke_i64(v, 8, n + 1)
+}
+
+func vzeros(n) (v) {
+    v = alloc(24)
+    poke_i64(v, 0, alloc(n * 8 + 8))
+    poke_i64(v, 8, n)
+    poke_i64(v, 16, n + 1)
+}
+
+// byte buffer
+func buf() (b) {
+    b = alloc(24)
+    poke_i64(b, 0, alloc(65536))
+    poke_i64(b, 16, 65536)
+}
+
+func blen(b) (n) { n = peek_i64(b, 8) }
+
+func put(b, x) {
+    n := peek_i64(b, 8)
+    cap := peek_i64(b, 16)
+    data := peek_i64(b, 0)
+    if n >= cap {
+        bigger := alloc(cap * 2)
+        k := 0
+        for k < n {
+            poke_i64(bigger, k, peek_i64(data, k))
+            k = k + 8
+        }
+        free(data)
+        data = bigger
+        poke_i64(b, 0, data)
+        poke_i64(b, 16, cap * 2)
+    }
+    poke_u8(data, n, x)
+    poke_i64(b, 8, n + 1)
+}
+
+func put_u32(b, v) {
+    put(b, v & 255)
+    put(b, (v >> 8) & 255)
+    put(b, (v >> 16) & 255)
+    put(b, (v >> 24) & 255)
+}
+
+func put_var(b, v) {
+    for v >= 128 {
+        put(b, (v & 127) | 128)
+        v = v >> 7
+    }
+    put(b, v)
+}
+
+func put_str(b, s) {
+    t := bytes(s)
+    i := 0
+    for i < len(t) {
+        put(b, byte_at(t, i))
+        i = i + 1
+    }
+    put(b, 0)
+}
+
+func save(path, b) {
+    if write_file_raw(path, peek_i64(b, 0), blen(b)) < 0 { fail(110, "write_failed", "cannot write " + path) }
+}
+
+// int -> int hash map, open addressing: header {slots, count, size}; keys stored +1.
+func imap() (m) {
+    m = alloc(24)
+    poke_i64(m, 0, alloc(1024 * 16))
+    poke_i64(m, 16, 1024)
+}
+
+func slot_of(slots, size, key) (i) {
+    i = ((key % 1000003) * 2654435761 + key / 1000003) % size
+    for {
+        k := peek_i64(slots, i * 16)
+        if k == 0 || k == key + 1 { break }
+        i = (i + 1) % size
+    }
+}
+
+// The value for key, or -1.
+func iget(m, key) (v) {
+    slots := peek_i64(m, 0)
+    i := slot_of(slots, peek_i64(m, 16), key)
+    v = 0 - 1
+    if peek_i64(slots, i * 16) != 0 { v = peek_i64(slots, i * 16 + 8) }
+}
+
+func iset(m, key, val) {
+    slots := peek_i64(m, 0)
+    size := peek_i64(m, 16)
+    count := peek_i64(m, 8)
+    if count * 2 >= size {
+        bigger := alloc(size * 32)
+        j := 0
+        for j < size {
+            k := peek_i64(slots, j * 16)
+            if k != 0 {
+                at := slot_of(bigger, size * 2, k - 1)
+                poke_i64(bigger, at * 16, k)
+                poke_i64(bigger, at * 16 + 8, peek_i64(slots, j * 16 + 8))
+            }
+            j = j + 1
+        }
+        free(slots)
+        slots = bigger
+        size = size * 2
+        poke_i64(m, 0, slots)
+        poke_i64(m, 16, size)
+    }
+    i := slot_of(slots, size, key)
+    if peek_i64(slots, i * 16) == 0 { poke_i64(m, 8, count + 1) }
+    poke_i64(slots, i * 16, key + 1)
+    poke_i64(slots, i * 16 + 8, val)
+}
+
+// String interner: ids in order of first sight, each string stored once.
+type Pool struct { heap int  offs int  table int }
+
+func pool() (p) { p = Pool{heap: buf(), offs: vec(), table: imap()} }
+
+func pcount(p) (n) { n = vlen(p.offs) }
+func pstr(p, id) (s) { s = ptr_str(peek_i64(p.heap, 0) + vget(p.offs, id)) }
+
+func intern(p, s) (id) {
+    t := bytes(s)
+    h := 7
+    i := 0
+    for i < len(t) {
+        h = (h * 131 + byte_at(t, i)) % 1000000000039
+        i = i + 1
+    }
+    // on a collision, probe the next key
+    for {
+        id = iget(p.table, h)
+        if id < 0 {
+            id = pcount(p)
+            vpush(p.offs, blen(p.heap))
+            put_str(p.heap, s)
+            iset(p.table, h, id)
+            break
+        }
+        if pstr(p, id) == s { break }
+        h = h + 1
+    }
+}
