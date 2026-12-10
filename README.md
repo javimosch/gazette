@@ -51,6 +51,30 @@ front.
 Follows the [agent-first CLI specs](https://cli-specs.intrane.fr/) for output,
 guide and daemon.
 
+## Size, compared
+
+Disk space is where a small format pays off.
+
+| on disk | [Photon](https://github.com/komoot/photon) | [tachyon](https://github.com/marselnenaj/tachyon) | gazette |
+|---|---|---|---|
+| Whole planet | about 95 GB (its README) | 9.57 GiB (its author) | **6–7 GB (estimate, not built yet)** |
+| Austria | 1.37 GB (we measured) | not measured by us | **81 MB (we measured)** |
+| Luxembourg | 92 MB (we measured) | not measured by us | **5.4 MB (we measured)** |
+
+For Austria and Luxembourg, Photon's prebuilt database of 2026-12-06, unpacked,
+is 17 times the size of the gazette index built from the same export date. Part
+of that gap is because gazette stores less: names in four languages (en, de, fr,
+it) and fewer Photon features.
+
+The planet figure applies the ratio of index size to compressed export size seen
+on our four countries (0.21 to 0.28) to the planet export (27.2 GB). It is a
+projection: we have not built the planet, and the builder cannot yet do so on a
+small machine.
+
+This is about size only. We have not compared speed or accuracy against a running
+Photon or tachyon. tachyon publishes planet-wide benchmarks, builds the planet
+today and covers more of Photon's API than gazette does.
+
 ## Measured
 
 Dumps of 2026-12-06, one shared 6-core machine under load.
