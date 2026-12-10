@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>gazette: address search you run yourself</title>
+<meta name="description" content="A Photon-compatible geocoder in one binary. Install only the countries your product needs.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="gazette: address search you run yourself">
+<meta property="og:description" content="Photon-compatible API over OpenStreetMap, per-country indexes, one binary. Young project.">
+<meta property="og:url" content="https://javimosch.github.io/gazette/">
+<meta property="og:image" content="https://javimosch.github.io/gazette/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root{--bg:#f6f1e7;--card:#fffdf8;--ink:#17211e;--soft:#4f5d58;--line:#ded5c3;--green:#1f6f5c;--ochre:#e0a33a}
+@media (prefers-color-scheme:dark){:root{--bg:#101614;--card:#17201d;--ink:#eee8da;--soft:#a8b5af;--line:#2b3733;--green:#5fc3a6;--ochre:#e8b358}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 system-ui,sans-serif}
+.wrap{max-width:920px;margin:0 auto;padding:0 22px}
+a{color:var(--green)}
+a:focus-visible{outline:3px solid var(--ochre);outline-offset:2px}
+nav{display:flex;gap:20px;align-items:center;padding:20px 0;font-size:15px;flex-wrap:wrap}
+nav img{width:32px;height:32px}
+nav .name{font:700 20px Georgia,serif;margin-right:auto;display:flex;gap:10px;align-items:center}
+h1,h2{font-family:Georgia,serif;line-height:1.15}
+h1{font-size:clamp(38px,7vw,64px);margin:48px 0 16px}
+h2{font-size:30px;margin:72px 0 18px}
+.lead{font-size:21px;color:var(--soft);max-width:36em}
+.btn{display:inline-block;padding:11px 20px;border-radius:8px;border:2px solid var(--green);text-decoration:none;font-weight:600;margin:6px 10px 6px 0}
+.btn.main{background:var(--green);color:var(--bg)}
+pre{background:#17211e;color:#eee8da;border-radius:10px;padding:18px 20px;overflow-x:auto;font:14px/1.6 ui-monospace,monospace;border-left:5px solid var(--ochre)}
+pre .c{color:#9fb3ab}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px}
+.card h3{margin:0 0 6px;font-size:18px}
+.card p{margin:0;color:var(--soft)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:480px}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line)}
+.note{border-left:5px solid var(--ochre);background:var(--card);padding:14px 20px;border-radius:0 10px 10px 0}
+footer{margin:72px 0 32px;color:var(--soft);font-size:15px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <span class="name"><img src="icon.svg" alt="">gazette</span>
+  <a href="#start">Quick start</a><a href="#sizes">Sizes</a><a href="#limits">Limits</a>
+  <a href="https://github.com/javimosch/gazette">GitHub</a>
+</nav>
+<header>
+  <h1>Address search you run yourself.</h1>
+  <p class="lead">A geocoder over OpenStreetMap with a Photon-compatible API, in one binary. Install only the countries your product needs.</p>
+  <a class="btn main" href="#start">Quick start</a><a class="btn" href="https://github.com/javimosch/gazette">Source (MIT)</a>
+</header>
+<pre><span class="c">$ gazette daemon start</span>
+<span class="c">$ curl 'http://127.0.0.1:2322/api?q=getreidegasse+9+salzburg'</span>
+{"type":"FeatureCollection","features":[{"type":"Feature",
+  "geometry":{"type":"Point","coordinates":[13.04356,47.80004]},
+  "properties":{"type":"house","osm_type":"N","osm_id":814204155,
+    "osm_key":"place","osm_value":"house","housenumber":"9",
+    "street":"Getreidegasse","postcode":"5020","city":"Salzburg",
+    "state":"Salzburg","country":"Österreich","countrycode":"AT"}}]}</pre>
+
+<h2>What you get</h2>
+<div class="grid">
+  <div class="card"><h3>Your countries only</h3><p><code>gazette add at</code> downloads that country and builds its index. One server searches everything installed.</p></div>
+  <div class="card"><h3>Photon's shape</h3><p><code>/api</code> and <code>/reverse</code> with language, location bias, bounding box, tag and layer filters.</p></div>
+  <div class="card"><h3>No database</h3><p>An index is a directory of files read through memory mapping. No JVM, no search cluster.</p></div>
+  <div class="card"><h3>Built for agents</h3><p>JSON output, typed errors, <code>guide</code> and <code>help-json</code> inside the binary.</p></div>
+</div>
+
+<h2 id="start">Quick start</h2>
+<p>Linux with <code>curl</code>, <code>zstd</code> and <code>bash</code>. Building needs <a href="https://github.com/javimosch/machin">machin</a> 0.151 or newer and a C compiler.</p>
+<pre>git clone https://github.com/javimosch/gazette &amp;&amp; cd gazette
+sh build.sh
+./gazette add at
+./gazette daemon start      <span class="c"># 127.0.0.1:2322</span></pre>
+
+<h2 id="sizes">Sizes</h2>
+<div class="scroll"><table>
+<tr><th>Country</th><th>Index</th><th>Build</th><th>Peak build memory</th></tr>
+<tr><td>Luxembourg</td><td>5 MB</td><td>5 s</td><td>57 MB</td></tr>
+<tr><td>Switzerland + Liechtenstein</td><td>68 MB</td><td>74 s</td><td>0.7 GB</td></tr>
+<tr><td>Austria</td><td>81 MB</td><td>96 s</td><td>0.8 GB</td></tr>
+<tr><td>Germany</td><td>499 MB</td><td>26 min</td><td>4.9 GB</td></tr>
+</table></div>
+<p>Dumps of 2026-12-06, built on one shared 6-core machine that was heavily loaded.</p>
+
+<h2 id="limits">Limits, before you rely on it</h2>
+<div class="note">
+<p>This is a young project with no releases yet.</p>
+<ul>
+<li>It has not been compared field by field with a Photon server. Test your client.</li>
+<li><code>/structured</code> is missing; <code>zoom</code> and <code>location_bias_scale</code> are ignored.</li>
+<li>No authentication. Keep it on loopback or behind a proxy.</li>
+<li>With four countries installed, the right answer came first for 86% of Austrian and 92% of German test questions. The questions were sampled from the indexed data, so this measures finding, not coverage.</li>
+<li>Updating means rebuilding the country.</li>
+</ul>
+</div>
+<footer>Code: MIT. Data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL), through the <a href="https://github.com/komoot/photon">Photon</a> dumps published by GraphHopper. Part of <a href="https://intrane.fr">intrane</a>.</footer>
+</div>
+</body>
+</html>

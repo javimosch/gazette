@@ -1,4 +1,8 @@
+<p align="center"><img src="docs/icon.svg" width="112" alt="gazette: a map pin over a grid"></p>
+
 # gazette
+
+[Website](https://javimosch.github.io/gazette/)
 
 A small geocoder you run yourself: address and place search over OpenStreetMap,
 with a Photon-compatible HTTP API, in one binary. Written in
