@@ -47,7 +47,7 @@ footer{margin:72px 0 32px;color:var(--soft);font-size:15px}
 <div class="wrap">
 <nav>
   <span class="name"><img src="icon.svg" alt="">gazette</span>
-  <a href="#start">Quick start</a><a href="#compare">Compared</a><a href="#sizes">Sizes</a><a href="#limits">Limits</a>
+  <a href="#start">Quick start</a><a href="#compare">Compared</a><a href="#france">France</a><a href="#sizes">Sizes</a><a href="#limits">Limits</a>
   <a href="https://github.com/javimosch/gazette">GitHub</a>
 </nav>
 <header>
@@ -89,6 +89,26 @@ sh build.sh
 <p>For Austria and Luxembourg, Photon's prebuilt database of 2026-12-06, unpacked, is 17 times the size of the gazette index built from the same export date. Part of that gap is because gazette stores less: names in four languages (en, de, fr, it) and fewer Photon features.</p>
 <p>The planet figure applies the ratio of index size to compressed export size seen on our four countries (0.21 to 0.28) to the planet export (27.2 GB). It is a projection: we have not built the planet, and the builder cannot yet do so on a small machine.</p>
 <p>This is about size only. We have not compared speed or accuracy against a running Photon or tachyon. tachyon publishes planet-wide benchmarks, builds the planet today and covers more of Photon's API.</p>
+
+<h2 id="france">France: compared with Addok</h2>
+<p><a href="https://github.com/addok/addok">Addok</a> is the geocoder built around the French national address base (BAN). One department (Savoie, 185,000 addresses), both fed from BAN, asked the same questions:</p>
+<div class="scroll"><table>
+<tr><th>Savoie</th><th>gazette</th><th>Addok 1.3.2 + addok-france</th></tr>
+<tr><td>Right answer first</td><td>98.8%</td><td>96.9%</td></tr>
+<tr><td>On disk</td><td><strong>2.5 MB</strong></td><td>22 MB (Redis dump)</td></tr>
+<tr><td>Memory while serving</td><td><strong>5 MB</strong></td><td>79 MB Redis + 44 MB server</td></tr>
+<tr><td>Build or import</td><td><strong>1–2 s</strong>, 29 MB peak</td><td>about 15 s</td></tr>
+</table></div>
+<div class="scroll"><table>
+<tr><th>First answer right, by question</th><th>gazette</th><th>Addok</th></tr>
+<tr><td>Full address</td><td>100%</td><td>99.2%</td></tr>
+<tr><td>Without postcode</td><td>99.2%</td><td>96.7%</td></tr>
+<tr><td>Street and town</td><td>100%</td><td>100%</td></tr>
+<tr><td>Letters swapped</td><td>94.2%</td><td>94.2%</td></tr>
+<tr><td>Abbreviated (av, bd, ch, imp, r)</td><td>99.2%</td><td>95.0%</td></tr>
+<tr><td>Town cut short</td><td>100%</td><td>96.7%</td></tr>
+</table></div>
+<p>Read this narrowly. The questions are generated from the indexed file in six shapes, and gazette was fixed using one set of them, where it first scored 91.1%. The figures above are the average of two other sets (360 questions each). Real users type things these shapes do not cover, so this shows gazette keeps up with Addok here, not that it is more accurate. gazette also keeps less (no BAN identifiers or town codes), speed was not compared (the machine was heavily loaded), and one department says little about the whole country. gazette has no Addok-compatible API, and importing BAN is still <a href="https://github.com/javimosch/gazette#france-compared-with-addok">a script</a>.</p>
 
 <h2 id="sizes">Sizes</h2>
 <div class="scroll"><table>
