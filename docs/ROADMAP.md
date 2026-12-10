@@ -21,7 +21,7 @@
 
 ## France
 
-BAN import as a command, French abbreviations, then an Addok-compatible
+BAN import as a command, then an Addok-compatible
 `/search`, `/reverse` and `/search/csv`.
 
 ## Not planned

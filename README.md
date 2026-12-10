@@ -79,28 +79,32 @@ today and covers more of Photon's API than gazette does.
 
 [Addok](https://github.com/addok/addok) is the geocoder built around the French
 national address base (BAN). One department (Savoie, 185,000 addresses), both
-fed from BAN, asked the same 360 seeded questions:
+fed from BAN, asked the same questions:
 
 | Savoie | gazette | Addok 1.3.2 + addok-france |
 |---|---|---|
-| Right answer first | 91.1% | **97.5%** |
+| Right answer first | 98.8% | 96.9% |
 | On disk | **2.5 MB** | 22 MB (Redis dump) |
 | Memory while serving | **5 MB** | 79 MB Redis + 44 MB server |
 | Build or import | **1–2 s**, 29 MB peak | about 15 s |
 
 | first answer right, by question | gazette | Addok |
 |---|---|---|
-| full address | 91.7% | **98.3%** |
-| without postcode | 90.0% | **95.0%** |
+| full address | 100% | 99.2% |
+| without postcode | 99.2% | 96.7% |
 | street and town | 100% | 100% |
-| letters swapped | 93.3% | **96.7%** |
-| abbreviated (av, bd, ch, imp, r) | 78.3% | **96.7%** |
-| town cut short | 93.3% | **98.3%** |
+| letters swapped | 94.2% | 94.2% |
+| abbreviated (av, bd, ch, imp, r) | 99.2% | 95.0% |
+| town cut short | 100% | 96.7% |
 
-Addok is the more accurate one. gazette is much smaller, partly because it keeps
-less: no BAN identifiers or town codes. Speed was not compared (the machine was
-heavily loaded), one department says little about the whole country, and the
-questions come from the indexed file. gazette has no Addok-compatible API.
+Read this narrowly. The questions are generated from the indexed file in six
+shapes, and gazette was fixed using one set of them (seed 7), where it first
+scored 91.1%. The figures above are the average of two other sets (seeds 101 and
+202, 360 questions each). Real users type things these shapes do not cover, so
+this shows gazette keeps up with Addok here, not that it is more accurate.
+gazette also keeps less (no BAN identifiers or town codes), speed was not
+compared (the machine was heavily loaded), and one department says little about
+the whole country. gazette has no Addok-compatible API.
 
 Importing BAN is still a script, not a command:
 

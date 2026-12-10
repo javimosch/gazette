@@ -301,14 +301,40 @@ func is_number(w) (yes) {
     }
 }
 
+// French short forms of way types. Index and query are both read this way, so
+// "R de l'Eglise" and "rue de l'eglise" meet.
+func long_form(t) (w) {
+    w = t
+    if t == "r" { w = "rue" }
+    if t == "av" || t == "ave" { w = "avenue" }
+    if t == "bd" || t == "bld" || t == "boul" { w = "boulevard" }
+    if t == "ch" || t == "che" { w = "chemin" }
+    if t == "imp" { w = "impasse" }
+    if t == "rte" { w = "route" }
+    if t == "pl" { w = "place" }
+    if t == "fbg" { w = "faubourg" }
+}
+
 func tokens(s) (out) {
     out = []string{}
     // "Bahnhofstr." and "Bahnhofstraße" are the same word, in the index and in a query.
-    for _, t := range split(fold(s), " ") {
+    raw := split(fold(s), " ")
+    for i, t := range raw {
         if has_suffix(t, "str") {
             out = append(out, t + "asse")
         } else if t != "" {
-            out = append(out, t)
+            // the last word may still be being typed ("mozart pl" -> platz)
+            if i + 1 < len(raw) { out = append(out, long_form(t)) } else { out = append(out, t) }
+        }
+    }
+}
+
+// Does the query name a kind of way, as French and English addresses do?
+func has_way(ts) (yes) {
+    yes = false
+    for _, t := range ts {
+        for _, w := range []string{"rue", "avenue", "boulevard", "chemin", "route", "impasse", "allee", "place", "faubourg", "road", "street", "lane", "drive"} {
+            if t == w { yes = true }
         }
     }
 }
@@ -580,9 +606,19 @@ func search(xs, q, o) (hits) {
     // street ("12 rue x") or after it ("x strasse 12").
     number := ""
     words := []string{}
-    has_more := len(tokens(q)) > 1
-    for i, t := range tokens(q) {
-        if (i > 0 || has_more) && number == "" && is_house(t) { number = t } else { words = append(words, t) }
+    asked := tokens(q)
+    for i, t := range asked {
+        if (i > 0 || len(asked) > 1) && number == "" && is_house(t) { number = t } else { words = append(words, t) }
+    }
+    // "1210 route des revers": four digits first, before a way, are a house
+    // number, not a postcode.
+    if number == "" && len(words) > 1 && len(words[0]) == 4 && is_number(words[0]) && has_way(words) {
+        number = words[0]
+        rest := []string{}
+        for i, w := range words {
+            if i > 0 { rest = append(rest, w) }
+        }
+        words = rest
     }
     if len(words) == 0 { return }
     found := []Scored{}

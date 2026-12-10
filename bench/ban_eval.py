@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""ban_eval.py CSV gazette|addok BASE_URL: the same seeded questions to either engine."""
+"""ban_eval.py CSV gazette|addok BASE_URL [SEED] [--misses]: the same seeded questions to either engine.
+Tune on one seed (7 is the default), report another."""
 import csv, json, random, sys, unicodedata, urllib.parse, urllib.request
 
 def fold(s):
@@ -9,7 +10,7 @@ def fold(s):
 path, engine, base = sys.argv[1:4]
 rows = [r for r in csv.DictReader(open(path, encoding="utf-8"), delimiter=";")
         if r["numero"] not in ("", "0", "99999") and len(r["nom_voie"]) > 6]
-rng = random.Random(7)
+rng = random.Random(int(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4].isdigit() else 7)
 SHORT = {"Avenue": "av", "Boulevard": "bd", "Chemin": "ch", "Impasse": "imp", "Route": "rte", "Place": "pl", "Rue": "r"}
 
 def typo(s):
@@ -45,6 +46,9 @@ for kind in ["full", "no_postcode", "street", "typo", "short", "prefix"]:
             return kind == "street" or fold(p.get("housenumber", "")).replace(" ", "") == fold(r["numero"] + r["rep"]).replace(" ", "")
         hits = [right(p) for p in found]
         top1 += bool(hits[:1] and hits[0]); top5 += any(hits)
+        if "--misses" in sys.argv and not any(hits[:1]):
+            got = [(p.get("street") or p.get("name"), p.get("housenumber"), p.get("city")) for p in found[:2]]
+            print("  miss", kind, repr(q), "->", got, file=sys.stderr)
     print(f"{kind:12s} top1 {100*top1/done:5.1f}%  top5 {100*top5/done:5.1f}%  n={done}")
     total = [total[0] + done, total[1] + top1, total[2] + top5]
 print(f"{'ALL':12s} top1 {100*total[1]/total[0]:5.1f}%  top5 {100*total[2]/total[0]:5.1f}%  n={total[0]}")
