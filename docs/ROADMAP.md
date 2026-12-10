@@ -19,6 +19,11 @@
 6. zstd blocks for cold sections (measured on an early index: about 40% smaller).
 7. Parquet export of an index.
 
+## France
+
+BAN import as a command, French abbreviations, then an Addok-compatible
+`/search`, `/reverse` and `/search/csv`.
+
 ## Not planned
 
 - Updating an index in place: rebuild and swap.

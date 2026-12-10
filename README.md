@@ -75,6 +75,41 @@ This is about size only. We have not compared speed or accuracy against a runnin
 Photon or tachyon. tachyon publishes planet-wide benchmarks, builds the planet
 today and covers more of Photon's API than gazette does.
 
+## France: compared with Addok
+
+[Addok](https://github.com/addok/addok) is the geocoder built around the French
+national address base (BAN). One department (Savoie, 185,000 addresses), both
+fed from BAN, asked the same 360 seeded questions:
+
+| Savoie | gazette | Addok 1.3.2 + addok-france |
+|---|---|---|
+| Right answer first | 91.1% | **97.5%** |
+| On disk | **2.5 MB** | 22 MB (Redis dump) |
+| Memory while serving | **5 MB** | 79 MB Redis + 44 MB server |
+| Build or import | **1–2 s**, 29 MB peak | about 15 s |
+
+| first answer right, by question | gazette | Addok |
+|---|---|---|
+| full address | 91.7% | **98.3%** |
+| without postcode | 90.0% | **95.0%** |
+| street and town | 100% | 100% |
+| letters swapped | 93.3% | **96.7%** |
+| abbreviated (av, bd, ch, imp, r) | 78.3% | **96.7%** |
+| town cut short | 93.3% | **98.3%** |
+
+Addok is the more accurate one. gazette is much smaller, partly because it keeps
+less: no BAN identifiers or town codes. Speed was not compared (the machine was
+heavily loaded), one department says little about the whole country, and the
+questions come from the indexed file. gazette has no Addok-compatible API.
+
+Importing BAN is still a script, not a command:
+
+    curl -O https://adresse.data.gouv.fr/data/ban/adresses/latest/csv/adresses-73.csv.gz
+    gunzip adresses-73.csv.gz
+    python3 bench/ban2dump.py < adresses-73.csv | ./gazette build ban73
+    ./gazette serve --index ban73 &
+    python3 bench/ban_eval.py adresses-73.csv gazette http://127.0.0.1:2322
+
 ## Measured
 
 Dumps of 2026-12-06, one shared 6-core machine under load.
