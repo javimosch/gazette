@@ -10,7 +10,8 @@ type Scored struct { id int  score float  ix int }
 
 func section(dir, name) (p, n) {
     p, n = mmap_file(dir + "/" + name)
-    if p == 0 { fail(92, "index_unreadable", "cannot map " + dir + "/" + name) }
+    // an empty section (no translations, say) cannot be mapped and is never read
+    if p == 0 && file_size(dir + "/" + name) != 0 { fail(92, "index_unreadable", "cannot map " + dir + "/" + name) }
 }
 
 func open_index(dir) (x) {
@@ -575,11 +576,13 @@ func candidates(x, ix, typed, number, o, loose) (found) {
 
 func search(xs, q, o) (hits) {
     hits = []Hit{}
-    // A short number (optionally with a letter) after a word is a house number.
+    // A short number (optionally with a letter) is a house number, before the
+    // street ("12 rue x") or after it ("x strasse 12").
     number := ""
     words := []string{}
+    has_more := len(tokens(q)) > 1
     for i, t := range tokens(q) {
-        if i > 0 && number == "" && is_house(t) { number = t } else { words = append(words, t) }
+        if (i > 0 || has_more) && number == "" && is_house(t) { number = t } else { words = append(words, t) }
     }
     if len(words) == 0 { return }
     found := []Scored{}
