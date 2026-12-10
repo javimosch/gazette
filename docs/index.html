@@ -47,7 +47,7 @@ footer{margin:72px 0 32px;color:var(--soft);font-size:15px}
 <div class="wrap">
 <nav>
   <span class="name"><img src="icon.svg" alt="">gazette</span>
-  <a href="#start">Quick start</a><a href="#sizes">Sizes</a><a href="#limits">Limits</a>
+  <a href="#start">Quick start</a><a href="#compare">Compared</a><a href="#sizes">Sizes</a><a href="#limits">Limits</a>
   <a href="https://github.com/javimosch/gazette">GitHub</a>
 </nav>
 <header>
@@ -78,6 +78,17 @@ footer{margin:72px 0 32px;color:var(--soft);font-size:15px}
 sh build.sh
 ./gazette add at
 ./gazette daemon start      <span class="c"># 127.0.0.1:2322</span></pre>
+
+<h2 id="compare">Size on disk, compared</h2>
+<div class="scroll"><table>
+<tr><th>On disk</th><th><a href="https://github.com/komoot/photon">Photon</a></th><th><a href="https://github.com/marselnenaj/tachyon">tachyon</a></th><th>gazette</th></tr>
+<tr><td>Whole planet</td><td>about 95 GB (its README)</td><td>9.57 GiB (its author)</td><td><strong>6–7 GB (estimate, not built yet)</strong></td></tr>
+<tr><td>Austria</td><td>1.37 GB (we measured)</td><td>not measured by us</td><td><strong>81 MB (we measured)</strong></td></tr>
+<tr><td>Luxembourg</td><td>92 MB (we measured)</td><td>not measured by us</td><td><strong>5.4 MB (we measured)</strong></td></tr>
+</table></div>
+<p>For Austria and Luxembourg, Photon's prebuilt database of 2026-12-06, unpacked, is 17 times the size of the gazette index built from the same export date. Part of that gap is because gazette stores less: names in four languages (en, de, fr, it) and fewer Photon features.</p>
+<p>The planet figure applies the ratio of index size to compressed export size seen on our four countries (0.21 to 0.28) to the planet export (27.2 GB). It is a projection: we have not built the planet, and the builder cannot yet do so on a small machine.</p>
+<p>This is about size only. We have not compared speed or accuracy against a running Photon or tachyon. tachyon publishes planet-wide benchmarks, builds the planet today and covers more of Photon's API.</p>
 
 <h2 id="sizes">Sizes</h2>
 <div class="scroll"><table>
