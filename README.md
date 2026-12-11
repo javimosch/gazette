@@ -45,12 +45,17 @@ container that was busy with other work:
 | Build | 14 minutes |
 | Peak memory while building | 4.3 GB: give the machine more than that |
 | Index on disk | 440 MB (5.6 million places, 12.8 million house numbers) |
-| Memory while serving | 90 to 170 MB resident in our readings |
+| Memory while serving | worked under a 40 MB limit; 75 to 90 MB resident without one, nearly all of it cached index pages |
 
-Search time depends on the words. Most searches we tried took 2 to 50 ms;
-"12 rue de la paix paris", made of very common words, about 220 ms; "rue de la"
-alone, about 1 s. The [demo](https://demo.gazette.intrane.fr/) shows the time of
+In 30 mixed searches the median was 2 to 5 ms; very common words ("rue de la")
+took about 50 ms. The [demo](https://demo.gazette.intrane.fr/) shows the time of
 each search. Its page and proxy are in [demo/](demo/).
+
+On Linux with glibc, set these where you start `gazette serve`, so that freed
+memory goes back to the system (`gazette daemon start` and the Docker image
+already do):
+
+    MALLOC_ARENA_MAX=1 MALLOC_TRIM_THRESHOLD_=65536 MALLOC_MMAP_THRESHOLD_=131072
 
 A machine that cannot build can still serve: build elsewhere and copy the
 country's folder into its data directory.

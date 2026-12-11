@@ -257,30 +257,94 @@ func fuzzy(x, w, max) (out) {
     }
 }
 
-// Sorted place ids (rank order) holding any of these words.
-func union(x, wids) (out) {
-    out = []int{}
-    for _, i := range wids {
-        n, off := get_var(x.postings, peek_u32(x.poff, i * 4))
-        id := 0
-        k := 0
-        for k < n {
-            d, next := get_var(x.postings, off)
-            off = next
-            id = id + d
-            out = append(out, id)
-            k = k + 1
-        }
+// The places holding any of one query word's spellings, read as a stream in rank
+// order: one cursor per posting list, merged through a heap. A common word lists
+// over a million places, so they are never loaded together.
+type Group struct { off []int  left []int  cur []int  heap []int  size []int }
+
+func sift(g, at) {
+    n := g.size[0]
+    i := at
+    for {
+        least := i
+        l := i * 2 + 1
+        if l < n && g.cur[g.heap[l]] < g.cur[g.heap[least]] { least = l }
+        if l + 1 < n && g.cur[g.heap[l + 1]] < g.cur[g.heap[least]] { least = l + 1 }
+        if least == i { break }
+        t := g.heap[i]
+        g.heap[i] = g.heap[least]
+        g.heap[least] = t
+        i = least
     }
-    if len(wids) > 1 { out = sort(out) }
 }
 
-func intersect(a, b) (out) {
-    out = []int{}
-    j := 0
-    for _, v := range a {
-        for j < len(b) && b[j] < v { j = j + 1 }
-        if j < len(b) && b[j] == v && (len(out) == 0 || out[len(out) - 1] != v) { out = append(out, v) }
+func group(x, wids) (g) {
+    off := []int{}
+    left := []int{}
+    cur := []int{}
+    heap := []int{}
+    for _, w := range wids {
+        n, at := get_var(x.postings, peek_u32(x.poff, w * 4))
+        if n == 0 { continue }
+        first, next := get_var(x.postings, at)
+        heap = append(heap, len(cur))
+        off = append(off, next)
+        left = append(left, n - 1)
+        cur = append(cur, first)
+    }
+    g = Group{off: off, left: left, cur: cur, heap: heap, size: []int{len(heap)}}
+    i := len(heap) / 2
+    for i >= 0 {
+        sift(g, i)
+        i = i - 1
+    }
+}
+
+// The first place at or after want, or -1 when the group is used up.
+func seek(x, g, want) (id) {
+    for g.size[0] > 0 && g.cur[g.heap[0]] < want {
+        c := g.heap[0]
+        v := g.cur[c]
+        at := g.off[c]
+        left := g.left[c]
+        for v < want && left > 0 {
+            d, next := get_var(x.postings, at)
+            at = next
+            v = v + d
+            left = left - 1
+        }
+        if v < want {
+            g.size[0] = g.size[0] - 1
+            g.heap[0] = g.heap[g.size[0]]
+        } else {
+            g.cur[c] = v
+            g.off[c] = at
+            g.left[c] = left
+        }
+        sift(g, 0)
+    }
+    id = 0 - 1
+    if g.size[0] > 0 { id = g.cur[g.heap[0]] }
+}
+
+// The first place at or after want that every group holds, or -1.
+func common(x, gs, want) (id) {
+    id = want
+    if len(gs) == 0 {
+        id = 0 - 1
+        return
+    }
+    for {
+        agreed := true
+        for _, g := range gs {
+            h := seek(x, g, id)
+            if h != id {
+                id = h
+                agreed = false
+                break
+            }
+        }
+        if agreed || id < 0 { break }
     }
 }
 
@@ -552,16 +616,12 @@ func hit(x, id, number) (h) {
     h = Hit{area: x.name, name: name, housenumber: hn, street: street, postcode: c[0], city: c[1], county: c[2], state: c[3], countrycode: c[4], osm: kind, osm_type: t, osm_id: osm / 4, atype: atype, lat: float(lat) / 100000.0, lon: float(lon) / 100000.0, extent: extent}
 }
 
-// Ids matching all words, skipping the word at index skip.
-func matches(x, words, skip) (ids) {
-    ids = []int{}
-    first := true
+// One group per query word, leaving out the word at index skip.
+func groups(x, words, skip) (gs) {
+    gs = []Group{}
     for i, w := range words {
         if i == skip { continue }
-        l := union(x, expand(x, w, i == len(words) - 1))
-        if first { ids = l } else { ids = intersect(ids, l) }
-        first = false
-        if len(ids) == 0 { break }
+        gs = append(gs, group(x, expand(x, w, i == len(words) - 1)))
     }
 }
 
@@ -569,25 +629,39 @@ func matches(x, words, skip) (ids) {
 func candidates(x, ix, typed, number, o, loose) (found) {
     found = []Scored{}
     words := respell(x, typed)
-    ids := matches(x, words, 0 - 1)
-    skip := len(words) - 1
-    for loose && len(ids) == 0 && len(words) > 1 && skip >= 0 {
-        ids = matches(x, words, skip)
-        skip = skip - 1
+    skip := 0 - 1
+    if loose && len(words) > 1 && common(x, groups(x, words, 0 - 1), 0) < 0 {
+        // drop one word at a time, from the end, until something matches
+        skip = len(words) - 1
+        for skip > 0 && common(x, groups(x, words, skip), 0) < 0 { skip = skip - 1 }
     }
+    gs := groups(x, words, skip)
     // Candidates come in rank order, so the rank penalty only grows: once `limit`
     // of them score at least what any deeper one could reach, stop.
     ceiling := 10.0 * float(len(words)) + 12.0
     if number != "" { ceiling = ceiling + 8.0 }
     if o.bias { ceiling = ceiling + 10.0 }
     best := []float{}
-    for i, id := range ids {
-        if i == 3000 { break }
+    want := 0
+    i := 0
+    for i < 3000 {
+        id := common(x, gs, want)
+        if id < 0 { break }
+        want = id + 1
+        i = i + 1
         if len(best) == o.limit && best[0] >= ceiling - penalty(id, x.scale) { break }
-        r := record(x, id)
-        if !allowed(x, r, o, text(x, r.atype)) && !(number != "" && r.houses > 0 && allowed(x, r, o, "house")) { continue }
-        s := score(x, id, r, words, number)
-        if o.bias { s = s + 10.0 / (1.0 + sqrt(away(int(o.lat * 100000.0), int(o.lon * 100000.0), r.lat, r.lon, cos(o.lat * 0.017453292519943295))) / 9000.0) }
+        // reading and scoring a place makes many short strings; free them each time
+        keep := false
+        s := 0.0
+        arena {
+            r := record(x, id)
+            if allowed(x, r, o, text(x, r.atype)) || (number != "" && r.houses > 0 && allowed(x, r, o, "house")) {
+                keep = true
+                s = score(x, id, r, words, number)
+                if o.bias { s = s + 10.0 / (1.0 + sqrt(away(int(o.lat * 100000.0), int(o.lon * 100000.0), r.lat, r.lon, cos(o.lat * 0.017453292519943295))) / 9000.0) }
+            }
+        }
+        if !keep { continue }
         found = append(found, Scored{id: id, score: s, ix: ix})
         // best holds the top scores, lowest first
         if len(best) < o.limit {

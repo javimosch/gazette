@@ -118,9 +118,9 @@ $ gazette daemon start</pre>
 <tr><td>Build</td><td>14 minutes</td></tr>
 <tr><td>Peak memory while building</td><td>4.3 GB</td></tr>
 <tr><td>Index on disk</td><td>440 MB</td></tr>
-<tr><td>Memory while serving</td><td>90–170 MB in our readings</td></tr>
+<tr><td>Memory while serving</td><td>worked under a 40 MB limit; 75–90 MB resident without one, mostly cached index pages</td></tr>
 </table></div>
-<p>France with Monaco, 5.6 million places and 12.8 million house numbers, measured on 2026-12-11 on a busy 6-core container. Most searches we tried took 2 to 50 ms; ones made of very common words are slower (about 220 ms for “12 rue de la paix paris”, 1 s for “rue de la”). The <a href="https://demo.gazette.intrane.fr/">live demo</a> shows the time of each search.</p>
+<p>France with Monaco, 5.6 million places and 12.8 million house numbers, measured on 2026-12-11 on a busy 6-core container. In 30 mixed searches the median was 2 to 5 ms; very common words (“rue de la”) took about 50 ms. The <a href="https://demo.gazette.intrane.fr/">live demo</a> shows the time of each search.</p>
 
 <h2 id="sizes">Sizes</h2>
 <div class="scroll"><table>

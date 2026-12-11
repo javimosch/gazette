@@ -49,6 +49,10 @@ func alive(pid) (yes) { yes = pid > 1 && system("kill -0 " + str(pid) + " 2>/dev
 
 func said(daemon, host, port, more) { println("{\"ok\":true,\"daemon\":\"" + daemon + "\",\"host\":" + json(host) + ",\"port\":" + str(port) + more + "}") }
 
+// glibc keeps freed memory in several arenas; these make the server give it back.
+// They are read at process start, so whatever starts the server has to set them.
+func allocator_env() (e) { e = "env MALLOC_ARENA_MAX=1 MALLOC_TRIM_THRESHOLD_=65536 MALLOC_MMAP_THRESHOLD_=131072 " }
+
 func daemon_start(dir, host, port) {
     accepting, pid := probe(host, port)
     if pid > 0 {
@@ -61,7 +65,7 @@ func daemon_start(dir, host, port) {
     code, self, e1 := exec("readlink /proc/$PPID/exe")
     exe := trim(self)
     if code != 0 || exe == "" { fail(110, "no_executable_path", "cannot resolve the gazette binary") }
-    c2, out, e2 := exec("nohup " + quoted(exe) + " serve --index " + quoted(dir) + " --host " + quoted(host) + " --port " + str(port) + " >>" + quoted(log) + " 2>&1 </dev/null & echo $!")
+    c2, out, e2 := exec("nohup " + allocator_env() + quoted(exe) + " serve --index " + quoted(dir) + " --host " + quoted(host) + " --port " + str(port) + " >>" + quoted(log) + " 2>&1 </dev/null & echo $!")
     child := parse_int(trim(out))
     i := 0
     for i < 50 {
