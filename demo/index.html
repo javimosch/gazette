@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>gazette · France</title>
+<style>
+:root{--bg:#f6f1e7;--card:#fffdf8;--ink:#17211e;--soft:#4f5d58;--line:#ded5c3;--green:#1f6f5c}
+@media (prefers-color-scheme:dark){:root{--bg:#101614;--card:#17201d;--ink:#eee8da;--soft:#a8b5af;--line:#2b3733;--green:#5fc3a6}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:48px 18px}
+h1{font:700 34px Georgia,serif;margin:0 0 4px}
+p{color:var(--soft);margin:0 0 20px}
+input{width:100%;font:inherit;font-size:18px;padding:14px 16px;border-radius:10px;border:2px solid var(--line);background:var(--card);color:var(--ink)}
+input:focus{outline:none;border-color:var(--green)}
+ul{list-style:none;margin:8px 0 0;padding:0;border-radius:10px;overflow:hidden}
+li{background:var(--card);border-bottom:1px solid var(--line);padding:10px 16px;cursor:pointer}
+li[aria-selected=true],li:hover{background:var(--green);color:var(--bg)}
+li small{display:block;opacity:.75}
+#status{font-size:14px;margin:8px 0;min-height:1.5em}
+#picked{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-top:12px}
+pre{overflow-x:auto;font-size:13px}
+a{color:var(--green)}
+footer{margin-top:40px;font-size:13px;color:var(--soft)}
+</style>
+</head>
+<body>
+<main>
+<h1>gazette · France</h1>
+<p>Tapez une adresse, une rue, une commune ou un lieu.</p>
+<input id="q" type="search" autocomplete="off" autofocus placeholder="12 rue de la Paix Paris" role="combobox" aria-expanded="false" aria-controls="list" aria-label="Adresse">
+<div id="status" aria-live="polite"></div>
+<ul id="list" role="listbox"></ul>
+<div id="picked" hidden></div>
+<footer>Demo of <a href="https://github.com/javimosch/gazette">gazette</a>, a young self-hosted geocoder. Data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL). What you type is sent to this server.</footer>
+</main>
+<script>
+const q = document.getElementById("q"), list = document.getElementById("list"),
+      status = document.getElementById("status"), picked = document.getElementById("picked");
+let found = [], active = -1, timer, pending;
+
+const el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
+const title = p => p.name || [p.housenumber, p.street].filter(Boolean).join(" ");
+const where = p => [p.postcode, p.city, p.state].filter((v, i, a) => v && a.indexOf(v) === i).join(" · ");
+
+function draw() {
+  list.replaceChildren(...found.map((f, i) => {
+    const li = el("li", title(f.properties));
+    li.id = "o" + i; li.role = "option"; li.ariaSelected = i === active;
+    li.append(el("small", where(f.properties) + " (" + (f.properties.osm_value || f.properties.type) + ")"));
+    li.onmousedown = e => { e.preventDefault(); pick(i); };
+    return li;
+  }));
+  q.ariaExpanded = found.length > 0;
+  q.setAttribute("aria-activedescendant", active < 0 ? "" : "o" + active);
+}
+
+function pick(i) {
+  const f = found[i], p = f.properties, [lon, lat] = f.geometry.coordinates;
+  q.value = [title(p), p.postcode, p.city].filter(Boolean).join(" ");
+  found = []; active = -1; draw();
+  const map = el("a", "Voir sur OpenStreetMap");
+  map.href = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=18/${lat}/${lon}`;
+  map.target = "_blank"; map.rel = "noopener";
+  picked.replaceChildren(el("strong", title(p)), el("div", where(p)), el("div", lat + ", " + lon), map, el("pre", JSON.stringify(p, null, 1)));
+  picked.hidden = false;
+}
+
+async function search() {
+  const text = q.value.trim();
+  pending?.abort();
+  if (text.length < 3) { found = []; draw(); status.textContent = ""; return; }
+  pending = new AbortController();
+  const started = performance.now();
+  try {
+    const res = await fetch("api?" + new URLSearchParams({ q: text, lang: "fr" }), { signal: pending.signal });
+    if (!res.ok) throw new Error(res.status);
+    found = (await res.json()).features; active = -1; draw();
+    status.textContent = found.length ? `${found.length} résultats en ${Math.round(performance.now() - started)} ms` : "Aucun résultat";
+  } catch (e) {
+    if (e.name !== "AbortError") status.textContent = "Le géocodeur ne répond pas.";
+  }
+}
+
+q.oninput = () => { picked.hidden = true; clearTimeout(timer); timer = setTimeout(search, 180); };
+q.onkeydown = e => {
+  if (!found.length) return;
+  if (e.key === "ArrowDown") active = (active + 1) % found.length;
+  else if (e.key === "ArrowUp") active = (active + found.length - 1) % found.length;
+  else if (e.key === "Enter") return pick(Math.max(active, 0));
+  else if (e.key === "Escape") { found = []; active = -1; }
+  else return;
+  e.preventDefault(); draw();
+};
+</script>
+</body>
+</html>
