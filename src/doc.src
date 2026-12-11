@@ -2,7 +2,7 @@
 func version() (v) { v = "0.3.0" }
 
 func llms() (s) {
-    s = "gazette: a Photon-compatible geocoder over OpenStreetMap data (ODbL).\nCLI: gazette guide\nHTTP: GET /guide\nQuick start:\n  GET /api?q=getreidegasse+9+salzburg\n  GET /reverse?lat=48.2085&lon=16.3721\n"
+    s = "gazette: a Photon-compatible geocoder over OpenStreetMap data (ODbL).\nCLI: gazette guide\nHTTP: GET /guide, GET /openapi.json (OpenAPI 3.0)\nQuick start:\n  GET /api?q=getreidegasse+9+salzburg\n  GET /reverse?lat=48.2085&lon=16.3721\n"
 }
 
 func guide_json() (s) {

@@ -1,0 +1,537 @@
+{
+ "openapi": "3.0.3",
+ "info": {
+  "title": "gazette",
+  "version": "0.3.0",
+  "description": "Address and place search over OpenStreetMap, with a Photon-compatible API. Which countries are covered depends on the server. No authentication and no CORS headers. Only GET is accepted (405 otherwise). Data (c) OpenStreetMap contributors, ODbL: credit it when you show results.",
+  "license": {
+   "name": "MIT",
+   "url": "https://github.com/javimosch/gazette/blob/main/LICENSE"
+  }
+ },
+ "externalDocs": {
+  "url": "https://javimosch.github.io/gazette/"
+ },
+ "servers": [
+  {
+   "url": "http://127.0.0.1:2322",
+   "description": "default for `gazette serve`"
+  }
+ ],
+ "paths": {
+  "/api": {
+   "get": {
+    "operationId": "search",
+    "summary": "Search addresses and places (autocomplete: the last word may be incomplete)",
+    "parameters": [
+     {
+      "name": "q",
+      "in": "query",
+      "description": "what to look for, 1 to 500 bytes",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 500
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "description": "number of results",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 50,
+       "default": 15
+      }
+     },
+     {
+      "name": "lang",
+      "in": "query",
+      "description": "language of names where known; default keeps the local name",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "default",
+        "en",
+        "de",
+        "fr",
+        "it"
+       ]
+      }
+     },
+     {
+      "name": "osm_tag",
+      "in": "query",
+      "description": "key, key:value or :value; prefix ! to exclude (!key, !key:value, key:!value). Repeatable.",
+      "required": false,
+      "schema": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "style": "form",
+      "explode": true
+     },
+     {
+      "name": "layer",
+      "in": "query",
+      "description": "kind of place, matching the `type` property, e.g. house, street, city. Repeatable.",
+      "required": false,
+      "schema": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "style": "form",
+      "explode": true
+     },
+     {
+      "name": "lat",
+      "in": "query",
+      "description": "with lon: favour results near this point",
+      "required": false,
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "name": "lon",
+      "in": "query",
+      "description": "with lat: favour results near this point",
+      "required": false,
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "name": "bbox",
+      "in": "query",
+      "description": "keep results inside minLon,minLat,maxLon,maxLat",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "countrycode",
+      "in": "query",
+      "description": "ISO country code; comma-separated or repeated",
+      "required": false,
+      "schema": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "style": "form",
+      "explode": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "matching places, best first (may be empty)",
+      "headers": {
+       "Server-Timing": {
+        "description": "search time, e.g. gazette;dur=6 (milliseconds)",
+        "schema": {
+         "type": "string"
+        }
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FeatureCollection"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "missing or invalid parameter",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/reverse": {
+   "get": {
+    "operationId": "reverse",
+    "summary": "The places nearest to a point",
+    "parameters": [
+     {
+      "name": "lat",
+      "in": "query",
+      "description": "latitude",
+      "required": true,
+      "schema": {
+       "type": "number",
+       "minimum": -85,
+       "maximum": 85
+      }
+     },
+     {
+      "name": "lon",
+      "in": "query",
+      "description": "longitude",
+      "required": true,
+      "schema": {
+       "type": "number",
+       "minimum": -180,
+       "maximum": 180
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "description": "number of results",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 50,
+       "default": 1
+      }
+     },
+     {
+      "name": "lang",
+      "in": "query",
+      "description": "language of names where known; default keeps the local name",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "default",
+        "en",
+        "de",
+        "fr",
+        "it"
+       ]
+      }
+     },
+     {
+      "name": "osm_tag",
+      "in": "query",
+      "description": "key, key:value or :value; prefix ! to exclude (!key, !key:value, key:!value). Repeatable.",
+      "required": false,
+      "schema": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "style": "form",
+      "explode": true
+     },
+     {
+      "name": "layer",
+      "in": "query",
+      "description": "kind of place, matching the `type` property, e.g. house, street, city. Repeatable.",
+      "required": false,
+      "schema": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "style": "form",
+      "explode": true
+     },
+     {
+      "name": "radius",
+      "in": "query",
+      "description": "search radius in km; values outside 0.01 to 5 are clamped",
+      "required": false,
+      "schema": {
+       "type": "number",
+       "default": 1
+      }
+     },
+     {
+      "name": "countrycode",
+      "in": "query",
+      "description": "ISO country code; comma-separated or repeated",
+      "required": false,
+      "schema": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "style": "form",
+      "explode": true
+     },
+     {
+      "name": "bbox",
+      "in": "query",
+      "description": "keep results inside minLon,minLat,maxLon,maxLat",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "matching places, best first (may be empty)",
+      "headers": {
+       "Server-Timing": {
+        "description": "search time, e.g. gazette;dur=6 (milliseconds)",
+        "schema": {
+         "type": "string"
+        }
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FeatureCollection"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "missing or invalid parameter",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/_health": {
+   "get": {
+    "operationId": "health",
+    "summary": "Liveness",
+    "responses": {
+     "200": {
+      "description": "up",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean"
+          },
+          "service": {
+           "type": "string"
+          },
+          "pid": {
+           "type": "integer"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/status": {
+   "get": {
+    "operationId": "status",
+    "summary": "Version",
+    "responses": {
+     "200": {
+      "description": "ok",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "status": {
+           "type": "string"
+          },
+          "version": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/openapi.json": {
+   "get": {
+    "operationId": "openapi",
+    "summary": "This document",
+    "responses": {
+     "200": {
+      "description": "OpenAPI 3.0",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "Error": {
+    "type": "object",
+    "required": [
+     "message"
+    ],
+    "properties": {
+     "message": {
+      "type": "string"
+     }
+    }
+   },
+   "FeatureCollection": {
+    "type": "object",
+    "required": [
+     "type",
+     "features"
+    ],
+    "properties": {
+     "type": {
+      "type": "string",
+      "enum": [
+       "FeatureCollection"
+      ]
+     },
+     "features": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Feature"
+      }
+     }
+    }
+   },
+   "Feature": {
+    "type": "object",
+    "required": [
+     "type",
+     "geometry",
+     "properties"
+    ],
+    "properties": {
+     "type": {
+      "type": "string",
+      "enum": [
+       "Feature"
+      ]
+     },
+     "geometry": {
+      "type": "object",
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "properties": {
+       "type": {
+        "type": "string",
+        "enum": [
+         "Point"
+        ]
+       },
+       "coordinates": {
+        "type": "array",
+        "description": "[longitude, latitude]",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2
+       }
+      }
+     },
+     "properties": {
+      "$ref": "#/components/schemas/Place"
+     }
+    }
+   },
+   "Place": {
+    "type": "object",
+    "description": "GeoJSON properties; empty ones are left out",
+    "required": [
+     "type"
+    ],
+    "properties": {
+     "type": {
+      "type": "string",
+      "description": "house, street, locality, district, city, county, state, country or other"
+     },
+     "osm_type": {
+      "type": "string",
+      "enum": [
+       "N",
+       "W",
+       "R"
+      ]
+     },
+     "osm_id": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "osm_key": {
+      "type": "string"
+     },
+     "osm_value": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "housenumber": {
+      "type": "string"
+     },
+     "street": {
+      "type": "string"
+     },
+     "postcode": {
+      "type": "string"
+     },
+     "city": {
+      "type": "string"
+     },
+     "county": {
+      "type": "string"
+     },
+     "state": {
+      "type": "string"
+     },
+     "country": {
+      "type": "string"
+     },
+     "countrycode": {
+      "type": "string"
+     },
+     "extent": {
+      "type": "array",
+      "description": "bounding box of the place",
+      "items": {
+       "type": "number"
+      },
+      "minItems": 4,
+      "maxItems": 4
+     }
+    }
+   }
+  }
+ }
+}

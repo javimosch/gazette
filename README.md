@@ -65,7 +65,8 @@ country's folder into its data directory.
 `/api` takes `q`, `limit`, `lang` (en, de, fr, it), `lat`, `lon`, `bbox`,
 `osm_tag`, `layer` and `countrycode`. `/reverse` takes `lat`, `lon`, `limit`,
 `radius`, `lang`, `osm_tag`, `layer`. Also `/status`, `/_health`, `/guide` and
-`/llms.txt`. `/api` and `/reverse` answer with a `Server-Timing` header giving
+`/llms.txt`. The whole API is described in OpenAPI 3.0 at `/openapi.json`
+([file](docs/openapi.json)). `/api` and `/reverse` answer with a `Server-Timing` header giving
 the search time in milliseconds.
 
 Not covered: `/structured`; `zoom` and `location_bias_scale` are ignored.
