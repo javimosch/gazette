@@ -68,6 +68,9 @@ func main() {
 			}
 			defer res.Body.Close()
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			if t := res.Header.Get("Server-Timing"); t != "" {
+				w.Header().Set("Server-Timing", t)
+			}
 			w.WriteHeader(res.StatusCode)
 			io.Copy(w, io.LimitReader(res.Body, 1<<20))
 		}

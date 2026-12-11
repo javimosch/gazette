@@ -2,7 +2,7 @@
 
 # gazette
 
-[Website](https://javimosch.github.io/gazette/)
+[Website](https://javimosch.github.io/gazette/) · [Live demo, France](https://demo.gazette.intrane.fr/)
 
 A small geocoder you run yourself: address and place search over OpenStreetMap,
 with a Photon-compatible HTTP API, in one binary. Written in
@@ -31,12 +31,37 @@ a C compiler.
 `europe/austria`. `add <code> --update` rebuilds and keeps the previous index
 beside the new one. Data lives in `~/.gazette/data` (`--data` or `GAZETTE_DATA`).
 
+## France only: what it takes
+
+    ./gazette add fr
+    ./gazette daemon start
+
+Measured on 2026-12-11 for France with Monaco (OpenStreetMap), on a 6-core
+container that was busy with other work:
+
+| | |
+|---|---|
+| Download | 1.6 GB (`add` streams it: the dump is not kept) |
+| Build | 14 minutes |
+| Peak memory while building | 4.3 GB: give the machine more than that |
+| Index on disk | 440 MB (5.6 million places, 12.8 million house numbers) |
+| Memory while serving | 90 to 170 MB resident in our readings |
+
+Search time depends on the words. Most searches we tried took 2 to 50 ms;
+"12 rue de la paix paris", made of very common words, about 220 ms; "rue de la"
+alone, about 1 s. The [demo](https://demo.gazette.intrane.fr/) shows the time of
+each search. Its page and proxy are in [demo/](demo/).
+
+A machine that cannot build can still serve: build elsewhere and copy the
+country's folder into its data directory.
+
 ## API
 
 `/api` takes `q`, `limit`, `lang` (en, de, fr, it), `lat`, `lon`, `bbox`,
 `osm_tag`, `layer` and `countrycode`. `/reverse` takes `lat`, `lon`, `limit`,
 `radius`, `lang`, `osm_tag`, `layer`. Also `/status`, `/_health`, `/guide` and
-`/llms.txt`.
+`/llms.txt`. `/api` and `/reverse` answer with a `Server-Timing` header giving
+the search time in milliseconds.
 
 Not covered: `/structured`; `zoom` and `location_bias_scale` are ignored.
 Responses have not been compared field by field with a Photon server, so test

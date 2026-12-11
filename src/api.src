@@ -91,6 +91,9 @@ func api_error(status, msg) (res) { res = response(status, "application/json; ch
 
 func api_json(body) (res) { res = response("200 OK", "application/json; charset=utf-8", body) }
 
+// The search time, so a client can tell it from the network's.
+func timed(res, started) (out) { out = with_header(res, "Server-Timing", "gazette;dur=" + str(now_ms() - started)) }
+
 func api_route(xs, req) (res) {
     path := req.path
     qi := index(path, "?")
@@ -113,7 +116,8 @@ func api_route(xs, req) (res) {
         } else if trim(q) == "" || len(q) > 500 {
             res = api_error("400 Bad Request", "q must be 1 to 500 bytes")
         } else {
-            res = api_json(collection(xs, search(xs, q, o), o.lang))
+            started := now_ms()
+            res = timed(api_json(collection(xs, search(xs, q, o), o.lang)), started)
         }
     } else if path == "/reverse" {
         o, err := options(req, 1)
@@ -122,7 +126,8 @@ func api_route(xs, req) (res) {
         } else if o.lat < 0.0 - 85.0 || o.lat > 85.0 || o.lon < 0.0 - 180.0 || o.lon > 180.0 {
             res = api_error("400 Bad Request", "lat/lon out of range")
         } else {
-            res = api_json(collection(xs, nearest(xs, o.lat, o.lon, o), o.lang))
+            started := now_ms()
+            res = timed(api_json(collection(xs, nearest(xs, o.lat, o.lon, o), o.lang)), started)
         }
     } else {
         res = api_error("404 Not Found", "unknown path; see /guide")

@@ -47,13 +47,13 @@ footer{margin:72px 0 32px;color:var(--soft);font-size:15px}
 <div class="wrap">
 <nav>
   <span class="name"><img src="icon.svg" alt="">gazette</span>
-  <a href="#start">Quick start</a><a href="#compare">Compared</a><a href="#france">France</a><a href="#sizes">Sizes</a><a href="#limits">Limits</a>
+  <a href="#start">Quick start</a><a href="#compare">Compared</a><a href="#france">France</a><a href="#run-france">Run France</a><a href="#sizes">Sizes</a><a href="#limits">Limits</a>
   <a href="https://github.com/javimosch/gazette">GitHub</a>
 </nav>
 <header>
   <h1>Address search you run yourself.</h1>
   <p class="lead">A geocoder over OpenStreetMap with a Photon-compatible API, in one binary. Install only the countries your product needs.</p>
-  <a class="btn main" href="#start">Quick start</a><a class="btn" href="https://github.com/javimosch/gazette">Source (MIT)</a>
+  <a class="btn main" href="https://demo.gazette.intrane.fr/">Live demo (France)</a><a class="btn" href="#start">Quick start</a><a class="btn" href="https://github.com/javimosch/gazette">Source (MIT)</a>
 </header>
 <pre><span class="c">$ gazette daemon start</span>
 <span class="c">$ curl 'http://127.0.0.1:2322/api?q=getreidegasse+9+salzburg'</span>
@@ -109,6 +109,18 @@ sh build.sh
 <tr><td>Town cut short</td><td>100%</td><td>96.7%</td></tr>
 </table></div>
 <p>Read this narrowly. The questions are generated from the indexed file in six shapes, and gazette was fixed using one set of them, where it first scored 91.1%. The figures above are the average of two other sets (360 questions each). Real users type things these shapes do not cover, so this shows gazette keeps up with Addok here, not that it is more accurate. gazette also keeps less (no BAN identifiers or town codes), speed was not compared (the machine was heavily loaded), and one department says little about the whole country. gazette has no Addok-compatible API, and importing BAN is still <a href="https://github.com/javimosch/gazette#france-compared-with-addok">a script</a>.</p>
+
+<h2 id="run-france">France only: what it takes</h2>
+<pre>$ gazette add fr
+$ gazette daemon start</pre>
+<div class="scroll"><table>
+<tr><td>Download</td><td>1.6 GB (streamed, not kept)</td></tr>
+<tr><td>Build</td><td>14 minutes</td></tr>
+<tr><td>Peak memory while building</td><td>4.3 GB</td></tr>
+<tr><td>Index on disk</td><td>440 MB</td></tr>
+<tr><td>Memory while serving</td><td>90–170 MB in our readings</td></tr>
+</table></div>
+<p>France with Monaco, 5.6 million places and 12.8 million house numbers, measured on 2026-12-11 on a busy 6-core container. Most searches we tried took 2 to 50 ms; ones made of very common words are slower (about 220 ms for “12 rue de la paix paris”, 1 s for “rue de la”). The <a href="https://demo.gazette.intrane.fr/">live demo</a> shows the time of each search.</p>
 
 <h2 id="sizes">Sizes</h2>
 <div class="scroll"><table>

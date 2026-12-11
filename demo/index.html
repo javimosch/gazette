@@ -20,6 +20,7 @@ li{background:var(--card);border-bottom:1px solid var(--line);padding:10px 16px;
 li[aria-selected=true],li:hover{background:var(--green);color:var(--bg)}
 li small{display:block;opacity:.75}
 #status{font-size:14px;margin:8px 0;min-height:1.5em}
+#status strong{font-size:18px;color:var(--green)}
 #picked{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-top:12px}
 pre{overflow-x:auto;font-size:13px}
 a{color:var(--green)}
@@ -78,7 +79,10 @@ async function search() {
     const res = await fetch("api?" + new URLSearchParams({ q: text, lang: "fr" }), { signal: pending.signal });
     if (!res.ok) throw new Error(res.status);
     found = (await res.json()).features; active = -1; draw();
-    status.textContent = found.length ? `${found.length} résultats en ${Math.round(performance.now() - started)} ms` : "Aucun résultat";
+    const total = Math.round(performance.now() - started);
+    const own = /gazette;dur=(\d+)/.exec(res.headers.get("server-timing"))?.[1];
+    const took = el("strong", own === undefined ? "" : `gazette : ${own < 1 ? "<1" : own} ms`);
+    status.replaceChildren(took, `${own === undefined ? "" : " · "}aller-retour réseau compris : ${total} ms · ${found.length || "aucun"} résultat${found.length > 1 ? "s" : ""}`);
   } catch (e) {
     if (e.name !== "AbortError") status.textContent = "Le géocodeur ne répond pas.";
   }
