@@ -47,7 +47,7 @@ footer{margin:72px 0 32px;color:var(--soft);font-size:15px}
 <div class="wrap">
 <nav>
   <span class="name"><img src="icon.svg" alt="">gazette</span>
-  <a href="#start">Quick start</a><a href="#compare">Compared</a><a href="#france">France</a><a href="#run-france">Run France</a><a href="#sizes">Sizes</a><a href="#limits">Limits</a>
+  <a href="#start">Quick start</a><a href="#compare">Compared</a><a href="#france">France</a><a href="#run-france">Run France</a><a href="#speed">Speed</a><a href="#sizes">Sizes</a><a href="#limits">Limits</a>
   <a href="https://github.com/javimosch/gazette">GitHub</a>
 </nav>
 <header>
@@ -121,6 +121,17 @@ $ gazette daemon start</pre>
 <tr><td>Memory while serving</td><td>worked under a 40 MB limit; 75–90 MB resident without one, mostly cached index pages</td></tr>
 </table></div>
 <p>France with Monaco, 5.6 million places and 12.8 million house numbers, measured on 2026-12-11 on a busy 6-core container. In 30 mixed searches the median was 2 to 5 ms; very common words (“rue de la”) took about 50 ms. The <a href="https://demo.gazette.intrane.fr/">live demo</a> shows the time of each search.</p>
+
+<h2 id="speed">Speed, next to the public OSM geocoders</h2>
+<p>20 French searches sent one at a time from a server in Germany on 2026-12-11, connection setup excluded:</p>
+<div class="scroll"><table>
+<tr><th></th><th>Median</th><th>90th percentile</th><th>Slowest</th></tr>
+<tr><td><a href="https://nominatim.openstreetmap.org/">Nominatim</a> public server</td><td>542 ms</td><td>4.5 s</td><td>4.9 s</td></tr>
+<tr><td><a href="https://photon.komoot.io/">Photon</a> public server</td><td><strong>24 ms</strong></td><td>104 ms</td><td>467 ms</td></tr>
+<tr><td><a href="https://demo.gazette.intrane.fr/">gazette demo</a>, as a visitor gets it</td><td>89 ms</td><td>140 ms</td><td>152 ms</td></tr>
+<tr><td>gazette's search alone</td><td>6.5 ms</td><td></td><td>57 ms</td></tr>
+</table></div>
+<p>All three returned results for all 20. The public Photon server answered sooner than the demo, whose time is mostly the network between its two machines. The last row is not comparable with the others, which include a network round trip. This is one place, 20 searches and no parallel load; the public servers cover the whole planet and are shared with everyone, while the demo serves France only. Quality of results was not compared.</p>
 
 <h2 id="sizes">Sizes</h2>
 <div class="scroll"><table>

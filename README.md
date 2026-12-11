@@ -105,6 +105,25 @@ This is about size only. We have not compared speed or accuracy against a runnin
 Photon or tachyon. tachyon publishes planet-wide benchmarks, builds the planet
 today and covers more of Photon's API than gazette does.
 
+## Speed, next to the public OSM geocoders
+
+20 French searches sent one at a time from a server in Germany on 2026-12-11,
+connection setup excluded:
+
+| | median | 90th percentile | slowest |
+|---|---|---|---|
+| [Nominatim](https://nominatim.openstreetmap.org/) public server | 542 ms | 4.5 s | 4.9 s |
+| [Photon](https://photon.komoot.io/) public server | **24 ms** | 104 ms | 467 ms |
+| [gazette demo](https://demo.gazette.intrane.fr/), as a visitor gets it | 89 ms | 140 ms | 152 ms |
+| gazette's search alone (`Server-Timing`) | 6.5 ms | | 57 ms |
+
+All three returned results for all 20. The public Photon server answered sooner
+than the demo, whose time is mostly the network between its two machines. The
+last row is not comparable with the others, which include a network round trip.
+This is one place, 20 searches and no parallel load; the public servers cover
+the whole planet and are shared with everyone, while the demo serves France
+only. Quality of results was not compared.
+
 ## France: compared with Addok
 
 [Addok](https://github.com/addok/addok) is the geocoder built around the French
