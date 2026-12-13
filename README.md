@@ -51,12 +51,6 @@ In 30 mixed searches the median was 2 to 5 ms; very common words ("rue de la")
 took about 50 ms. The [demo](https://demo.gazette.intrane.fr/) shows the time of
 each search. Its page and proxy are in [demo/](demo/).
 
-On Linux with glibc, set these where you start `gazette serve`, so that freed
-memory goes back to the system (`gazette daemon start` and the Docker image
-already do):
-
-    MALLOC_ARENA_MAX=1 MALLOC_TRIM_THRESHOLD_=65536 MALLOC_MMAP_THRESHOLD_=131072
-
 A machine that cannot build can still serve: build elsewhere and copy the
 country's folder into its data directory.
 
